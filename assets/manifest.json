@@ -1,9 +1,11 @@
 {
-  "test_block": {
+  "outdoor_split": {
     "nodes": [
-      "test_block",
-      "body",
-      "port_a"
+      "outdoor_split",
+      "fan",
+      "led_status",
+      "port_ref_gas",
+      "port_ref_liquid"
     ],
     "portAxis": "+Y"
   }

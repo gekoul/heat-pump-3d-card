@@ -71,6 +71,38 @@ def box(name, size, location=(0, 0, 0), mat="enamel", bevel=0.01, segments=3, pa
     return _finish(o, mat, bevel, segments)
 
 
+def box_with_holes(name, size, location, holes, mat="enamel", bevel=0.01, segments=3, parent=None):
+    """A box with round through-cuts. holes: [(local_center, radius, depth)] along the Y axis."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
+    o = mesh_from_bmesh(name, bm, parent)
+    o.location = location
+    cutters = []
+    for i, (center, radius, depth) in enumerate(holes):
+        cb = bmesh.new()
+        bmesh.ops.create_cone(cb, cap_ends=True, segments=96, radius1=radius, radius2=radius, depth=depth)
+        cme = bpy.data.meshes.new(f"{name}_cut{i}")
+        cb.to_mesh(cme)
+        cb.free()
+        c = bpy.data.objects.new(f"{name}_cut{i}", cme)
+        bpy.context.scene.collection.objects.link(c)
+        c.location = Vector(location) + Vector(center)
+        c.rotation_euler = (math.radians(90), 0, 0)
+        cutters.append(c)
+        m = o.modifiers.new(f"hole{i}", "BOOLEAN")
+        m.operation = "DIFFERENCE"
+        m.solver = "EXACT"
+        m.object = c
+    bpy.context.view_layer.update()
+    with bpy.context.temp_override(active_object=o, object=o, selected_objects=[o], selected_editable_objects=[o]):
+        for m in list(o.modifiers):
+            bpy.ops.object.modifier_apply(modifier=m.name)
+    for c in cutters:
+        bpy.data.objects.remove(c, do_unlink=True)
+    return _finish(o, mat, bevel, segments)
+
+
 def cylinder(name, radius, depth, location=(0, 0, 0), rotation=(0, 0, 0), mat="steel", bevel=0.004,
              verts=48, parent=None, cap=True):
     bm = bmesh.new()
