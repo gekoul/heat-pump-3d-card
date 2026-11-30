@@ -1,8 +1,9 @@
 import { LitElement, html, css } from 'lit';
 import type { HomeAssistant } from './types';
+import { validateConfig, type HeatPumpCardConfig } from './config';
 
 export class HeatPump3dCard extends LitElement {
-  private _config: unknown;
+  private _config?: HeatPumpCardConfig;
   private _hass?: HomeAssistant;
 
   static styles = css`
@@ -10,7 +11,7 @@ export class HeatPump3dCard extends LitElement {
   `;
 
   setConfig(config: unknown): void {
-    this._config = config;
+    this._config = validateConfig(config);
   }
 
   set hass(h: HomeAssistant) {
