@@ -1,0 +1,34 @@
+// @vitest-environment node
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
+
+const ASSETS = join(__dirname, '..', 'assets');
+const BUDGET_BYTES = 5 * 1024 * 1024;
+
+describe('3D assets', () => {
+  it('manifest exists', () => {
+    expect(existsSync(join(ASSETS, 'manifest.json'))).toBe(true);
+  });
+
+  it('every manifest entry has a GLB with all required nodes', async () => {
+    await MeshoptDecoder.ready;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+    const manifest: Record<string, { nodes: string[] }> = JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
+    expect(Object.keys(manifest).length).toBeGreaterThan(0);
+    for (const [name, entry] of Object.entries(manifest)) {
+      const doc = await io.read(join(ASSETS, `${name}.glb`));
+      const names = new Set(doc.getRoot().listNodes().map((n) => n.getName()));
+      for (const required of entry.nodes) {
+        expect(names.has(required), `${name}.glb is missing node "${required}"`).toBe(true);
+      }
+    }
+  });
+
+  it('total asset size is within the 5 MB budget', () => {
+    const total = readdirSync(ASSETS).reduce((sum, f) => sum + statSync(join(ASSETS, f)).size, 0);
+    expect(total).toBeLessThanOrEqual(BUDGET_BYTES);
+  });
+});

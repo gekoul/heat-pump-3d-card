@@ -1,0 +1,10 @@
+{
+  "test_block": {
+    "nodes": [
+      "test_block",
+      "body",
+      "port_a"
+    ],
+    "portAxis": "+Y"
+  }
+}
