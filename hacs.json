@@ -1,0 +1,7 @@
+{
+  "name": "Heat Pump 3D Card",
+  "filename": "heat-pump-3d-card.js",
+  "zip_release": true,
+  "homeassistant": "2026.10.0",
+  "render_readme": true
+}
