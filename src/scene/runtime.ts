@@ -22,6 +22,7 @@ import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel } from './assets';
 import { needsFrame } from './frame-policy';
+import { QualityGovernor, QUALITY_LEVELS, type QualityLevel } from './quality';
 import { loopColor } from './zones';
 
 type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
@@ -599,6 +600,23 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     dirty = false;
     composer.render();
     labelRenderer.render(scene, camera);
+    // Adaptive quality: sample only consecutive rendered frames (a gap after idle is not a slow frame).
+    const now = performance.now();
+    if (lastRender && now - lastRender < 250) {
+      const lvl = governor.sample(now - lastRender);
+      if (lvl) applyQuality(lvl);
+    }
+    lastRender = now;
+  }
+  const governor = new QualityGovernor(QUALITY_LEVELS(window.devicePixelRatio || 1));
+  let lastRender = 0;
+  function applyQuality(l: QualityLevel) {
+    renderer.setPixelRatio(l.pixelRatio);
+    composer.setPixelRatio(l.pixelRatio);
+    bloom.enabled = l.bloom;
+    key.castShadow = l.shadows;
+    renderer.shadowMap.needsUpdate = true;
+    resize();
   }
   function resize() {
     const { w, h } = size();
