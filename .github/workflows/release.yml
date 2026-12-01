@@ -1,0 +1,30 @@
+name: Release
+
+# On a version tag: test, build, zip dist/ (card JS + chunks + assets/) and attach it to a GitHub release.
+# hacs.json uses zip_release, so HACS (once the repo is public) installs the whole folder from this zip;
+# while private, the same zip is unpacked into /config/www/heat-pump-3d-card/.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Zip dist
+        run: cd dist && zip -r ../heat-pump-3d-card.zip .
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" heat-pump-3d-card.zip --title "${GITHUB_REF_NAME}" --generate-notes
