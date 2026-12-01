@@ -36,7 +36,7 @@ export class Hp3dHud extends LitElement {
     if (!s) return nothing;
     return html`
       <div class="top">
-        <div class="heat"><div class="n">${formatHeat(s.kpi.heatKw)}<small>kW</small></div><div class="l">Heat delivered</div></div>
+        <div class="heat"><div class="n">${formatHeat(s.kpi.heatKw)}${s.kpi.heatKw === null ? nothing : html`<small>kW</small>`}</div><div class="l">Heat delivered</div></div>
         <div><div class="n">${formatCop(s.kpi.cop)}</div><div class="l">COP now</div></div>
         <div><div class="n">${formatPower(s.kpi.powerKw)}</div><div class="l">Electricity in</div></div>
       </div>

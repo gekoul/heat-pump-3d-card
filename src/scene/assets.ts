@@ -1,4 +1,4 @@
-import type { Group } from 'three';
+import type { Group, Object3D } from 'three';
 
 /**
  * Model cache shared by every card on the page: each GLB is fetched and decoded once; every mount gets a deep
@@ -20,4 +20,11 @@ export function loadModel(name: string, base: string, load: (url: string) => Pro
 
 export function clearModelCache(): void {
   cache.clear();
+}
+
+/** Named node of a loaded model; a stale or hand-edited GLB fails with a message that says what is wrong. */
+export function requireNode(root: Object3D, node: string, model: string): Object3D {
+  const o = root.getObjectByName(node);
+  if (!o) throw new Error(`${model}.glb is missing node "${node}"`);
+  return o;
 }
