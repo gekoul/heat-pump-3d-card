@@ -21,6 +21,7 @@ import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, type V3 } from
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel } from './assets';
+import { needsFrame } from './frame-policy';
 import { loopColor } from './zones';
 
 type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
@@ -113,7 +114,10 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;
 
   // --- renderer -------------------------------------------------------------
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // No antialias on the default framebuffer: the scene renders through the composer, whose own
+  // multisampled target (below) does the antialiasing.
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  let dirty = true;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -154,7 +158,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   rim.position.set(-9, 6, -6);
   scene.add(rim);
 
-  const composer = new EffectComposer(renderer);
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
   composer.addPass(new RenderPass(scene, camera));
   // Threshold above 1: only genuinely emissive things (LEDs, flowing water) bloom; lit white casings do not.
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.35, 1.25);
@@ -508,6 +512,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   let state: PlantState | null = null;
   function apply(s: PlantState) {
     state = s;
+    dirty = true;
     const primary = s.primaryFlow === true;
     const toDhw = primary && s.diverter === 'dhw';
     const toHeat = primary && s.diverter !== 'dhw';
@@ -551,51 +556,65 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // --- loop ---------------------------------------------------------------------------
   const clock = new THREE.Clock();
-  let raf = 0, fanSpeed = 0, dhwRise = 0, visible = true, running = true;
+  let raf = 0, fanSpeed = 0, dhwRise = 0, running = true;
+  // Two independent conditions: scrolled into view AND the tab is visible.
+  let onScreen = true, tabVisible = document.visibilityState !== 'hidden';
+  dirty = true;
+  // Shadows never move: compute the shadow map once (and again only when the scene is rebuilt).
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   function frame() {
     raf = requestAnimationFrame(frame);
-    if (!visible) return;
+    if (!onScreen || !tabVisible) return;
     const dt = Math.min(clock.getDelta(), 0.05);
+    let anyFlow = false;
     for (const k in pipes) {
       const p = pipes[k];
       p.act += (p.target - p.act) * Math.min(1, dt * 2.5);
       p.core.emissiveIntensity = 0.08 + 2.2 * p.act;
-      if (p.act > 0.02) p.tex.offset.x -= p.dir * (dt * 0.7 / PULSE_SPACING) * p.act;
+      if (p.act > 0.02) { p.tex.offset.x -= p.dir * (dt * 0.7 / PULSE_SPACING) * p.act; anyFlow = true; }
+      if (Math.abs(p.target - p.act) > 0.005) anyFlow = true;
     }
-    loops.forEach((l) => {
+    for (const l of loops) {
       const goal = l.heating ? 1 : 0;
       l.act += (goal - l.act) * Math.min(1, dt * 2);
       l.mat.emissiveIntensity = 1.6 * l.act;
-      if (l.act > 0.02) l.tex.offset.x -= (dt * 0.5 / PULSE_SPACING) * l.act;
-    });
+      if (l.act > 0.02) { l.tex.offset.x -= (dt * 0.5 / PULSE_SPACING) * l.act; anyFlow = true; }
+      if (Math.abs(goal - l.act) > 0.005) anyFlow = true;
+    }
     const s = state;
     fanSpeed += ((s?.compressor ? 13 : 0) - fanSpeed) * Math.min(1, dt * (s?.compressor ? 1.2 : 0.5));
-    fans.forEach((f) => (f.rotation.z -= fanSpeed * dt));
+    for (const f of fans) f.rotation.z -= fanSpeed * dt;
     if (s?.secondaryFlow) impeller.rotation.z -= dt * 9;
+    const dhwRising = s?.mode === 'dhw';
     if (s) {
-      dhwRise = s.mode === 'dhw' ? (dhwRise + dt / 14) % 1 : 0;
-      paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, s.mode === 'dhw' ? 0.25 + 0.6 * dhwRise : 0.55);
+      // quantised to 1 % so the colour buffer is re-uploaded only when the layer visibly moves
+      dhwRise = dhwRising ? (dhwRise + dt / 14) % 1 : 0;
+      const thermo = dhwRising ? Math.round((0.25 + 0.6 * dhwRise) * 100) / 100 : 0.55;
+      paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, thermo);
       paintWater(waterBuf, s.temps.bufTop, s.temps.bufBottom, 0.5);
     }
-    controls.update();
+    const controlsMoving = controls.update();
+    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, dhwRising, dirty })) return;
+    dirty = false;
     composer.render();
     labelRenderer.render(scene, camera);
   }
   function resize() {
     const { w, h } = size();
     renderer.setSize(w, h, false);
-    composer.setSize(w, h);
-    bloom.setSize(w, h);
+    composer.setSize(w, h);   // sizes every pass (incl. bloom) in device pixels
     labelRenderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    dirty = true;
   }
   resize();
   const ro = new ResizeObserver(resize);
   ro.observe(host);
-  const io = new IntersectionObserver((e) => { visible = e[0]?.isIntersecting ?? true; clock.getDelta(); });
+  const io = new IntersectionObserver((e) => { onScreen = e[0]?.isIntersecting ?? true; clock.getDelta(); dirty = true; });
   io.observe(host);
-  const onVis = () => { visible = document.visibilityState === 'visible'; clock.getDelta(); };
+  const onVis = () => { tabVisible = document.visibilityState !== 'hidden'; clock.getDelta(); dirty = true; };
   document.addEventListener('visibilitychange', onVis);
   raf = requestAnimationFrame(frame);
 
