@@ -83,7 +83,8 @@ function roundedPath(pts: THREE.Vector3[], r = 0.08): THREE.CurvePath<THREE.Vect
   return path;
 }
 
-interface PipeRig { tex: THREE.Texture; core: THREE.MeshStandardMaterial; act: number; target: number }
+/** `dir` 1 = water moves from the pipe's start to its end; -1 = the other way. */
+interface PipeRig { tex: THREE.Texture; core: THREE.MeshStandardMaterial; act: number; target: number; dir: number }
 
 /* ----------------------------------------------------------------- runtime */
 
@@ -258,21 +259,36 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (!s.stats.length || sig === statsSig) return;
     statsSig = sig;
     const g = statsCanvas.getContext('2d')!;
-    const W = statsCanvas.width, H = statsCanvas.height, pad = 26;
-    const cw = (W - pad * (SF.cols + 1)) / SF.cols, ch = (H - pad * (SF.rows + 1)) / SF.rows;
+    const W = statsCanvas.width, H = statsCanvas.height, pad = 30;
+    const items = s.stats.slice(0, 8);
+    const cols = items.length <= 6 ? Math.min(3, items.length) : 4;
+    const rows = Math.ceil(items.length / cols);
+    const cw = (W - pad * (cols + 1)) / cols, ch = (H - pad * (SF.rows + 1)) / SF.rows;
+    const top = (H - (rows * ch + (rows - 1) * pad)) / 2;
+    /** Largest font (up to `max` px) at which `text` fits in `width`. */
+    const fit = (text: string, weight: number, max: number, width: number) => {
+      let px = max;
+      g.font = `${weight} ${px}px system-ui, sans-serif`;
+      while (px > 14 && g.measureText(text).width > width) { px -= 2; g.font = `${weight} ${px}px system-ui, sans-serif`; }
+      return px;
+    };
     g.clearRect(0, 0, W, H);
-    s.stats.slice(0, SF.cols * SF.rows).forEach((t, i) => {
-      const x = pad + (i % SF.cols) * (cw + pad), y = pad + Math.floor(i / SF.cols) * (ch + pad);
-      g.fillStyle = 'rgba(14, 19, 31, 0.78)';
-      g.strokeStyle = 'rgba(140, 170, 230, 0.22)';
+    items.forEach((t, i) => {
+      const x = pad + (i % cols) * (cw + pad), y = top + Math.floor(i / cols) * (ch + pad);
+      const inner = cw - 64;
+      g.fillStyle = 'rgba(14, 19, 31, 0.82)';
+      g.strokeStyle = 'rgba(140, 170, 230, 0.24)';
       g.lineWidth = 3;
-      g.beginPath(); g.roundRect(x, y, cw, ch, 28); g.fill(); g.stroke();
-      g.fillStyle = '#7f8aa3';
-      g.font = '600 34px system-ui, sans-serif';
-      g.fillText(t.name.toUpperCase().slice(0, 22), x + 30, y + 58);
+      g.beginPath(); g.roundRect(x, y, cw, ch, 30); g.fill(); g.stroke();
+      const name = t.name.toUpperCase();
+      const np = fit(name, 600, Math.round(ch * 0.16), inner);
+      g.fillStyle = '#8a97b3';
+      g.fillText(name, x + 32, y + 32 + np);
+      const val = formatStat(t.value, t.unit, t.text);
+      const vp = fit(val, 300, Math.round(ch * 0.42), inner);
       g.fillStyle = t.value === null && !t.text ? '#5d6678' : '#eef3ff';
-      g.font = '300 86px system-ui, sans-serif';
-      g.fillText(formatStat(t.value, t.unit, t.text), x + 28, y + ch - 46);
+      g.fillText(val, x + 30, y + ch - Math.round(ch * 0.16));
+      void vp;
     });
     statsTex.needsUpdate = true;
   }
@@ -292,7 +308,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   }
 
   function pipe(key: string, from: { p: THREE.Vector3; d: THREE.Vector3 }, to: { p: THREE.Vector3; d: THREE.Vector3 },
-    color: number, style: 'glass' | 'copper' = 'glass', r = 0.032, order?: Axis[]) {
+    color: number, style: 'glass' | 'copper' = 'glass', r = 0.032, order?: Axis[], reverse = false) {
     const pts = routePipe(from.p, from.d, to.p, to.d, 0.08, order);
     const path = roundedPath(pts, 0.08);
     const len = path.getLength();
@@ -316,12 +332,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       scene.add(sh);
       disposables.push(shGeo);
     }
-    pipes[key] = { tex, core, act: 0, target: 0 };
+    pipes[key] = { tex, core, act: 0, target: 0, dir: reverse ? -1 : 1 };
   }
   const at = (p: V3, d: V3) => ({ p: v(p), d: v(d).normalize() });
 
-  pipe('ref_liquid', portOf(odu, 'port_ref_liquid'), portOf(hydro, 'port_ref_liquid'), REF_LIQ, 'copper', 0.014);
-  pipe('ref_gas', portOf(odu, 'port_ref_gas'), portOf(hydro, 'port_ref_gas'), REF_GAS, 'copper', 0.018);
+  // Refrigerant pair: back along the garden first, then along the back wall, then up — keeps the floor clear.
+  // Heating: hot gas flows outdoor unit → hydro (condenser); liquid returns hydro → outdoor unit.
+  pipe('ref_gas', portOf(odu, 'port_ref_gas'), portOf(hydro, 'port_ref_gas'), REF_GAS, 'copper', 0.022, ['z', 'x', 'y']);
+  pipe('ref_liquid', portOf(odu, 'port_ref_liquid'), portOf(hydro, 'port_ref_liquid'), REF_LIQ, 'copper', 0.017, ['z', 'x', 'y'], true);
   pipe('primary_flow', portOf(hydro, 'port_flow_out'), portOf(diverter, 'port_in'), HOT);
   pipe('to_buffer', portOf(diverter, 'port_a'), portOf(buffer, 'port_top_in'), HOT);
   pipe('to_dhw', portOf(diverter, 'port_b'), portOf(dhw, 'port_coil_in'), HOT);
@@ -523,7 +541,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       const p = pipes[k];
       p.act += (p.target - p.act) * Math.min(1, dt * 2.5);
       p.core.emissiveIntensity = 0.08 + 2.2 * p.act;
-      if (p.act > 0.02) p.tex.offset.x -= (dt * 0.7 / PULSE_SPACING) * p.act;
+      if (p.act > 0.02) p.tex.offset.x -= p.dir * (dt * 0.7 / PULSE_SPACING) * p.act;
     }
     loops.forEach((l) => {
       const goal = l.heating ? 1 : 0;

@@ -28,22 +28,20 @@ const config = {
   buffer: { litres: 500 },
   emitters: { underfloor: ['Attic', 'Bedrooms', 'Ground floor', 'Living room'] },
   entities: { ...E, zones: ZONES, zone_temps: TEMPS },
+  // Daily values only (George, 2026-12-01). Outside temperature stays on the outdoor unit, not on the floor.
   statistics: [
     { entity: 'sensor.heat_pump_energy_today', name: 'Electricity today' },
-    { entity: 'sensor.heat_pump_heat_today', name: 'Heat today' },
-    { entity: 'sensor.heat_pump_cop_today', name: 'COP today' },
-    { entity: 'sensor.heat_pump_space_monthly', name: 'Space heating · month' },
-    { entity: 'sensor.heat_pump_dhw_monthly', name: 'Hot water · month' },
+    { entity: 'sensor.heat_pump_heat_today', name: 'Heat produced today' },
+    { entity: 'sensor.heat_pump_space_cop_today', name: 'Space COP today' },
+    { entity: 'sensor.heat_pump_space_heat_today', name: 'Space heating today' },
+    { entity: 'sensor.heat_pump_dhw_heat_today', name: 'Hot water today' },
     { entity: 'sensor.heat_pump_runtime_today', name: 'Runtime today' },
-    { entity: 'sensor.heat_pump_starts_today', name: 'Starts today' },
-    { entity: 'sensor.outdoor_min_today', name: 'Outdoor min today' },
   ],
 };
 const STATS: Row[] = [
   ['sensor.heat_pump_energy_today', '12.46', 'kWh'], ['sensor.heat_pump_heat_today', '38.9', 'kWh'],
-  ['sensor.heat_pump_cop_today', '3.12'], ['sensor.heat_pump_space_monthly', '412.6', 'kWh'],
-  ['sensor.heat_pump_dhw_monthly', '88.3', 'kWh'], ['sensor.heat_pump_runtime_today', '7.4', 'h'],
-  ['sensor.heat_pump_starts_today', '23'], ['sensor.outdoor_min_today', '2.1', '°C'],
+  ['sensor.heat_pump_space_cop_today', '3.21'], ['sensor.heat_pump_space_heat_today', '31.2', 'kWh'],
+  ['sensor.heat_pump_dhw_heat_today', '7.7', 'kWh'], ['sensor.heat_pump_runtime_today', '7.4', 'h'],
 ];
 
 type Row = [string, string, string?];
