@@ -455,7 +455,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     // On their own pipe runs, clear of the refrigerant pair that rises at the hydro unit's left:
     // Flow sits on the hot run from the hydro unit towards the diverter, Return on the low return run along the wall.
     flow: chip(new THREE.Vector3(wp(hydro, 'port_flow_out').x + 0.75, wp(hydro, 'port_flow_out').y - 0.02, -2.25), 'Flow', 'hot'),
-    ret: chip(new THREE.Vector3(wp(hydro, 'port_return_in').x + 1.35, PLACE.returnJunction[1] + 0.16, -2.2), 'Return', 'cold'),
+    ret: chip(new THREE.Vector3(wp(hydro, 'port_return_in').x + 0.95, PLACE.returnJunction[1] + 0.16, -2.2), 'Return', 'cold'),
     // collector labels at the far end of the manifold, level with their bars
     flowCollector: chip(wp(manifoldEnd, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot'),
     returnCollector: chip(wp(manifoldEnd, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold'),
