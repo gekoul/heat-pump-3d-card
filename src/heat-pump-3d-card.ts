@@ -27,7 +27,7 @@ export class HeatPump3dCard extends LitElement {
   static styles = css`
     :host { display: block; }
     ha-card { overflow: hidden; background: #070a12; }
-    .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; }
+    .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; }
     .engbtn { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; font: 600 12px system-ui, sans-serif;
       color: #aab4c8; background: rgba(16, 20, 32, 0.6); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 999px;
       padding: 7px 14px; cursor: pointer; backdrop-filter: blur(10px); }

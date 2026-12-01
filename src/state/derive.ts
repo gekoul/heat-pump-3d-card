@@ -2,7 +2,7 @@ import type { HeatPumpCardConfig } from '../config';
 import type { HomeAssistant } from '../types';
 import { readNumber, readOnOff, readText } from './read';
 
-export type Mode = 'heating' | 'cooling' | 'dhw' | 'idle' | 'unknown';
+export type Mode = 'heating' | 'cooling' | 'dhw' | 'circulating' | 'idle' | 'unknown';
 
 export interface PlantState {
   mode: Mode;
@@ -25,7 +25,7 @@ const CP_WATER = 4.186;
 const DT_SIGN_BAND = 0.8;
 
 const DUTY_MODE: Record<string, Mode> = {
-  heating: 'heating', buffer: 'heating', circulating: 'heating',
+  heating: 'heating', buffer: 'heating', circulating: 'circulating',
   cooling: 'cooling', dhw: 'dhw', idle: 'idle', off: 'idle',
 };
 
@@ -56,13 +56,17 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     ? 'power: no data'
     : `power ${Math.round(powerW)} W ${compressor ? '>' : '≤'} ${cr.above} W`;
 
-  const primaryPump = readOnOff(hass, e.primary_pump);
-  const primaryFlow = compressor === true || primaryPump === true ? true
-    : compressor === null && primaryPump === null ? null : false;
-
   // Duty / diverter.
   const dutyRaw = readText(hass, resolve(cfg, cfg.rules.diverter.entity));
   const dutyMode = dutyRaw ? DUTY_MODE[dutyRaw.toLowerCase()] : undefined;
+
+  // Primary circuit moves when the compressor runs, a primary-pump entity says so, or the duty sensor
+  // reports the pump circulating on its own (compressor off).
+  const primaryPump = readOnOff(hass, e.primary_pump);
+  const circulating = dutyMode === 'circulating';
+  const primaryFlow = compressor === true || primaryPump === true || circulating ? true
+    : compressor === null && primaryPump === null ? null : false;
+  if (circulating && compressor !== true) reasons.primary = `duty = ${dutyRaw} → pump circulating`;
   let diverter: PlantState['diverter'] = null;
   if (dutyRaw) {
     diverter = cfg.rules.diverter.dhw_when.some((v) => v.toLowerCase() === dutyRaw.toLowerCase()) ? 'dhw' : 'heating';

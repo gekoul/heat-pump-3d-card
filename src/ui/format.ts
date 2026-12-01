@@ -10,5 +10,5 @@ export const formatHeat = (kw: number | null): string => (kw === null ? '—' : 
 export const formatCop = (c: number | null): string => (c === null ? '—' : c.toFixed(2));
 
 export const MODE_LABEL: Record<string, string> = {
-  heating: 'Space heating', cooling: 'Cooling', dhw: 'Hot water', idle: 'Idle', unknown: 'No data',
+  heating: 'Space heating', cooling: 'Cooling', dhw: 'Hot water', circulating: 'Circulating', idle: 'Idle', unknown: 'No data',
 };

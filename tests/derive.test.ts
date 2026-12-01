@@ -77,6 +77,13 @@ describe('deriveState', () => {
     expect(s.mode).toBe('idle');
   });
 
+  it('circulating_pump_shows_primary_flow', () => {
+    const s = deriveState(cfg(), withOverrides([[E.duty, 'Circulating'], [E.power, '120', 'W']]));
+    expect(s.compressor).toBe(false);
+    expect(s.primaryFlow).toBe(true);
+    expect(s.mode).toBe('circulating');
+  });
+
   it('zone_open_but_wilo_idle_no_heat', () => {
     const s = deriveState(cfg(), withOverrides([[E.secondary_pump_power, '5', 'W']]));
     expect(s.secondaryFlow).toBe(false);

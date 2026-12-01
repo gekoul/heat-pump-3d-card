@@ -286,13 +286,17 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   pipe('to_buffer', portOf(diverter, 'port_a'), portOf(buffer, 'port_top_in'), HOT);
   pipe('to_dhw', portOf(diverter, 'port_b'), portOf(dhw, 'port_coil_in'), HOT);
   const J = PLACE.returnJunction;
-  pipe('dhw_return', portOf(dhw, 'port_coil_out'), at(J, [1, 0, 0]), COLD);
-  pipe('buffer_return', portOf(buffer, 'port_bottom_out'), at(J, [1, 0, 0]), COLD);
+  pipe('dhw_return', portOf(dhw, 'port_coil_out'), at(J, [0, 0, 1]), COLD);
+  pipe('buffer_return', portOf(buffer, 'port_bottom_out'), at(J, [0, 0, 1]), COLD);
   pipe('primary_return', at(J, [-1, 0, 0]), portOf(hydro, 'port_return_in'), COLD);
+  // expansion vessel: scenery drop pipe into the primary return (never shows flow)
+  pipe('expansion', portOf(loaded['expansion_vessel'], 'port_in'), at(PLACE.expansionTee, [0, 1, 0]), COLD, 'glass', 0.02, ['y', 'z', 'x']);
+  // secondary: buffer flow → mixer inlet; return bypass → mixer 2nd inlet; mixed water → Wilo (bottom in, top out) → manifold
   pipe('sec_to_mixer', portOf(buffer, 'port_sec_flow'), portOf(mixer, 'port_in'), WARM);
-  pipe('mixer_to_pump', portOf(mixer, 'port_a'), portOf(circ, 'port_in'), WARM);
+  pipe('mixer_to_pump', portOf(mixer, 'port_a'), portOf(circ, 'port_in'), WARM, 'glass', 0.032, ['y', 'x', 'z']);
   pipe('pump_to_manifold', portOf(circ, 'port_out'), portOf(manifoldEnd, 'port_flow_in'), WARM);
   pipe('sec_return', portOf(manifoldEnd, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
+  pipe('mixer_bypass', portOf(mixer, 'port_b'), at(PLACE.bypassTee, [0, 1, 0]), COOL, 'glass', 0.026, ['y', 'z', 'x']);
   for (let i = 0; i < zoneCount; i++) {
     // drop to the floor at the manifold, then run along the floor to the zone (down → across → forward)
     pipe(`zone_${i}_flow`, portOf(modules[i], 'port_zone_flow'), portOf(panels[i], 'port_in'), HOT, 'glass', 0.02, ['y', 'x', 'z']);
@@ -389,13 +393,19 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const above = (o: THREE.Object3D, dy = 0.25) => { const b = box(o); return new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + dy, (b.min.z + b.max.z) / 2); };
   const chips = {
     outdoor: chip(above(odu), 'Outside'),
-    flow: chip(wp(hydro, 'display', 0.55, 0.2).add(new THREE.Vector3(0.45, 0, 0)), 'Flow', 'hot'),
-    ret: chip(wp(hydro, 'display', 0.55, 0.2).add(new THREE.Vector3(-0.45, 0, 0)), 'Return', 'cold'),
+    // below the hydro unit, on its outgoing flow and incoming return pipes (George's review)
+    flow: chip(wp(hydro, 'port_flow_out', -0.42, 0.15).add(new THREE.Vector3(0.32, 0, 0)), 'Flow', 'hot'),
+    ret: chip(wp(hydro, 'port_return_in', -0.42, 0.15).add(new THREE.Vector3(-0.32, 0, 0)), 'Return', 'cold'),
+    // collector labels at the far end of the manifold, level with their bars
+    flowCollector: chip(wp(manifoldEnd, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot'),
+    returnCollector: chip(wp(manifoldEnd, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold'),
     dhwTop: chip(wp(dhw, 'probe_top', 0, 0.25), 'Hot water', 'hot'),
     bufTop: chip(wp(buffer, 'probe_top', 0, 0.25), 'Buffer', 'hot'),
     dhwBottom: chip(wp(dhw, 'probe_bottom', 0, 0.25), 'Cylinder bottom', 'cold engonly'),
     bufBottom: chip(wp(buffer, 'probe_bottom', 0, 0.25), 'Buffer bottom', 'cold engonly'),
   };
+  chips.flowCollector.textContent = 'Flow collector';
+  chips.returnCollector.textContent = 'Return collector';
   const zoneChips = panels.map((p, i) => {
     const b = box(p);
     const el = chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), '');
@@ -433,7 +443,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       ref_liquid: s.compressor === true, ref_gas: s.compressor === true,
       primary_flow: primary, primary_return: primary,
       to_buffer: toHeat, buffer_return: toHeat, to_dhw: toDhw, dhw_return: toDhw,
-      sec_to_mixer: sec, mixer_to_pump: sec, pump_to_manifold: sec, sec_return: sec,
+      sec_to_mixer: sec, mixer_to_pump: sec, pump_to_manifold: sec, sec_return: sec, mixer_bypass: sec,
+      expansion: false,
     };
     s.zones.forEach((z, i) => { on[`zone_${i}_flow`] = z.heating; on[`zone_${i}_return`] = z.heating; });
     for (const k in pipes) pipes[k].target = on[k] ? 1 : 0;

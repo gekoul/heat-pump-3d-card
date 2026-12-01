@@ -18,16 +18,17 @@ def build():
     r_in = tank.build_tank(root, R_OUT)
     b, L = tank.BASE, tank.LENGTH
 
-    # coil in the lower half: 7 turns, entry high, exit low, both on the -X side
+    # coil in the lower half: 7 turns, entry high, exit low, both on the +X side (towards the diverter,
+    # which sits between the cylinder and the buffer — George's review 2026-12-01)
     coil_r = r_in - 0.055
     z_hi, z_lo = b + 0.58 * L, b + 0.14 * L
-    shapes.helix("coil", coil_r, z_hi, z_lo, 7, 0.013, start_angle=math.pi, mat="copper", parent=root)
+    shapes.helix("coil", coil_r, z_hi, z_lo, 7, 0.013, start_angle=0.0, mat="copper", parent=root)
     for tag, z in (("in", z_hi), ("out", z_lo)):
-        shapes.tube(f"coil_{tag}_lead", [(-coil_r, 0, z), (-R_OUT, 0, z)], 0.013, mat="copper", parent=root)
-        tank.side_stub(root, f"coil_{tag}", 180, z, R_OUT, pipe_r=0.014, port_name=f"port_coil_{tag}")
+        shapes.tube(f"coil_{tag}_lead", [(coil_r, 0, z), (R_OUT, 0, z)], 0.013, mat="copper", parent=root)
+        tank.side_stub(root, f"coil_{tag}", 0, z, R_OUT, pipe_r=0.014, port_name=f"port_coil_{tag}")
 
-    # immersion heater boss mid-height, front-right so the element shows through the cut
-    a = math.radians(300)
+    # immersion heater boss mid-height, front-left so the element shows through the cut
+    a = math.radians(240)
     zi = b + 0.66 * L
     shapes.cylinder("immersion_boss", 0.045, 0.03, (math.cos(a) * (R_OUT + 0.01), math.sin(a) * (R_OUT + 0.01), zi),
                     rotation=(0, math.radians(90), a), mat="steel", bevel=0.004, verts=6, parent=root)
