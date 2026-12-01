@@ -4,6 +4,7 @@ import { validateConfig, type HeatPumpCardConfig } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
 import './ui/hud';
+import './editor/editor';
 
 const ENGINEER_KEY = 'hp3d.engineer';
 const readEngineer = (): boolean => {
@@ -37,6 +38,9 @@ export class HeatPump3dCard extends LitElement {
     .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7f8aa3; font-weight: 500; }
     .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
+    .setup { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; max-width: 80%;
+      padding: 10px 16px; border-radius: 12px; background: rgba(16, 20, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }
     .error { padding: 16px; color: #ffb39f; font: 14px/1.5 var(--paper-font-body1_-_font-family, system-ui, sans-serif); }
   `;
 
@@ -69,6 +73,32 @@ export class HeatPump3dCard extends LitElement {
 
   getCardSize(): number {
     return 8;
+  }
+
+  /** HA visual editor. */
+  static getConfigElement(): HTMLElement {
+    return document.createElement('heat-pump-3d-card-editor');
+  }
+
+  /** What HA inserts when the card is added from the picker: valid, with nothing mapped yet. */
+  static getStubConfig(): Record<string, unknown> {
+    return {
+      type: 'custom:heat-pump-3d-card',
+      template: 'buffered',
+      unit: { kind: 'split' },
+      dhw: { litres: 300, immersion: false },
+      buffer: { litres: 500 },
+      mixing_valve: true,
+      secondary_pump: true,
+      emitters: { underfloor: [] },
+      entities: { zones: [], zone_temps: [] },
+      statistics: [],
+    };
+  }
+
+  /** Sections view: the hero wants the full width. */
+  getGridOptions(): Record<string, unknown> {
+    return { columns: 'full', rows: 8, min_rows: 6 };
   }
 
   connectedCallback(): void {
@@ -135,6 +165,9 @@ export class HeatPump3dCard extends LitElement {
       ${this._error ? html`<div class="error">Heat Pump 3D Card could not load: ${this._error}</div>` : nothing}
       <div class="stage ${this._engineer ? 'eng' : ''}" ?hidden=${!!this._error}>
         <hp3d-hud .state=${this._state} ?engineer=${this._engineer}></hp3d-hud>
+        ${this._config && !this._config.entities.power && !this._config.entities.flow_temp
+          ? html`<div class="setup">Open the card editor and pick your heat pump's sensors to bring the plant room to life.</div>`
+          : nothing}
         <button class="engbtn ${this._engineer ? 'on' : ''}" @click=${() => this._toggleEngineer()}>Engineer view</button>
       </div>
     </ha-card>`;
