@@ -30,6 +30,16 @@
       "innerDiameter": 0.6880000000000001
     }
   },
+  "circulator": {
+    "nodes": [
+      "circulator",
+      "impeller",
+      "led_ring",
+      "port_in",
+      "port_out"
+    ],
+    "portAxis": "+Y"
+  },
   "dhw_cylinder": {
     "nodes": [
       "dhw_cylinder",
@@ -63,6 +73,24 @@
       "innerDiameter": 0.508
     }
   },
+  "diverter_3way": {
+    "nodes": [
+      "diverter_3way",
+      "actuator",
+      "led_status",
+      "port_in",
+      "port_a",
+      "port_b"
+    ],
+    "portAxis": "+Y"
+  },
+  "expansion_vessel": {
+    "nodes": [
+      "expansion_vessel",
+      "port_in"
+    ],
+    "portAxis": "+Y"
+  },
   "hydro_split": {
     "nodes": [
       "hydro_split",
@@ -75,6 +103,36 @@
     ],
     "portAxis": "+Y"
   },
+  "manifold_end": {
+    "nodes": [
+      "manifold_end",
+      "port_flow_in",
+      "port_return_out"
+    ],
+    "portAxis": "+Y"
+  },
+  "manifold_port": {
+    "nodes": [
+      "manifold_port",
+      "actuator_led",
+      "flowmeter",
+      "port_zone_flow",
+      "port_zone_return"
+    ],
+    "portAxis": "+Y"
+  },
+  "mixing_valve": {
+    "nodes": [
+      "mixing_valve",
+      "actuator",
+      "led_status",
+      "port_in",
+      "port_a",
+      "port_b",
+      "port_c"
+    ],
+    "portAxis": "+Y"
+  },
   "outdoor_split": {
     "nodes": [
       "outdoor_split",
@@ -83,6 +141,16 @@
       "led_status",
       "port_ref_gas",
       "port_ref_liquid"
+    ],
+    "portAxis": "+Y"
+  },
+  "ufh_panel": {
+    "nodes": [
+      "ufh_panel",
+      "slab",
+      "loop",
+      "port_in",
+      "port_out"
     ],
     "portAxis": "+Y"
   }

@@ -28,7 +28,7 @@ def build():
     imp = shapes.group("impeller", root, (0, -0.187, 0.005))
     for k in range(3):
         a = k * 2 * math.pi / 3
-        shapes.box(f"impeller_vane{k}", (0.004, 0.002, 0.022), (math.sin(a) * 0.011, 0, math.cos(a) * 0.011), mat="led_green", bevel=0, parent=imp).rotation_euler = (0, -a, 0)
+        shapes.box(f"impeller_vane{k}", (0.004, 0.002, 0.022), (math.sin(a) * 0.011, 0, math.cos(a) * 0.011), mat="led_green", bevel=0, parent=imp).rotation_euler = (0, a, 0)
     shapes.box("display", (0.05, 0.002, 0.016), (0, -0.186, -0.03), mat="screen", bevel=0.001, parent=root)
     shapes.box("button", (0.014, 0.004, 0.008), (0.03, -0.186, -0.03), mat="steel", bevel=0.001, parent=root)
     shapes.port("port_in", root, (0, 0, -0.125), (0, 0, -1))

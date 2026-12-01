@@ -19,20 +19,18 @@ def build():
     z = T + 0.012
     rows, margin = 7, 0.08
     pitch = (S - 2 * margin) / (rows - 1)
-    xl, xr = -S / 2 + margin, S / 2 - margin
+    # Rows stop short of the right edge, leaving a channel for the return lead (no crossings).
+    x_ret = S / 2 - 0.05
+    xl, xr = -S / 2 + margin, x_ret - 0.09
     y_back = S / 2 - 0.02
-    pts = [(-0.06, y_back, z), (-0.06, S / 2 - margin, z)]
-    for r in range(rows):
+    pts = [(xl, y_back, z)]
+    for r in range(rows):                      # rows is odd → the last row ends on the right
         y = S / 2 - margin - r * pitch
-        b = xr if r % 2 == 0 else xl
-        if r == 0:
-            pts.append((xl, y, z))
-        pts.append((b, y, z))
-        if r < rows - 1:
-            pts.append((b, y - pitch, z))
-    end_x = pts[-1][0]
-    pts += [(end_x, -S / 2 + margin - 0.04, z), (0.06, -S / 2 + margin - 0.04, z), (0.06, y_back, z)]
+        a, b = (xl, xr) if r % 2 == 0 else (xr, xl)
+        pts += [(a, y, z), (b, y, z)]
+    y_last = S / 2 - margin - (rows - 1) * pitch
+    pts += [(x_ret, y_last, z), (x_ret, y_back, z)]
     shapes.tube_uv("loop", pts, 0.009, "pex", parent=root, corner=0.05)
-    shapes.port("port_in", root, (-0.06, y_back, z), (0, 1, 0))
-    shapes.port("port_out", root, (0.06, y_back, z), (0, 1, 0))
+    shapes.port("port_in", root, (xl, y_back, z), (0, 1, 0))
+    shapes.port("port_out", root, (x_ret, y_back, z), (0, 1, 0))
     return root
