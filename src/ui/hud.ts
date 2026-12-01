@@ -22,7 +22,7 @@ export class Hp3dHud extends LitElement {
     .pill i { width: 8px; height: 8px; border-radius: 50%; background: #ff8a3d; box-shadow: 0 0 10px #ff8a3d; }
     .pill.idle i, .pill.unknown i { background: #5d6678; box-shadow: none; }
     .pill.cooling i { background: #3fa9ff; box-shadow: 0 0 10px #3fa9ff; }
-    .eng { position: absolute; right: 16px; top: 62px; width: min(320px, 42%); padding: 12px 14px; border-radius: 12px;
+    .eng { position: absolute; right: 16px; top: 98px; max-height: calc(100% - 110px); overflow: auto; pointer-events: auto; width: min(320px, 42%); padding: 12px 14px; border-radius: 12px;
       background: rgba(10, 14, 24, 0.72); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08);
       font: 11.5px/1.55 Consolas, ui-monospace, monospace; color: #b9c7e4; }
     .eng b { color: #8fb3ff; font-weight: 600; }

@@ -341,11 +341,11 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   pipe('ref_gas', portOf(odu, 'port_ref_gas'), portOf(hydro, 'port_ref_gas'), REF_GAS, 'copper', 0.022, ['z', 'x', 'y']);
   pipe('ref_liquid', portOf(odu, 'port_ref_liquid'), portOf(hydro, 'port_ref_liquid'), REF_LIQ, 'copper', 0.017, ['z', 'x', 'y'], true);
   pipe('primary_flow', portOf(hydro, 'port_flow_out'), portOf(diverter, 'port_in'), HOT);
-  pipe('to_buffer', portOf(diverter, 'port_a'), portOf(buffer, 'port_top_in'), HOT);
+  pipe('to_buffer', portOf(diverter, 'port_a'), portOf(buffer, 'port_primary_in'), HOT);
   pipe('to_dhw', portOf(diverter, 'port_b'), portOf(dhw, 'port_coil_in'), HOT);
   const J = PLACE.returnJunction;
   pipe('dhw_return', portOf(dhw, 'port_coil_out'), at(J, [0, 0, 1]), COLD);
-  pipe('buffer_return', portOf(buffer, 'port_bottom_out'), at(J, [0, 0, 1]), COLD);
+  pipe('buffer_return', portOf(buffer, 'port_primary_out'), at(J, [0, 0, 1]), COLD);
   pipe('primary_return', at(J, [-1, 0, 0]), portOf(hydro, 'port_return_in'), COLD);
   // expansion vessel: scenery drop pipe into the primary return (never shows flow)
   pipe('expansion', portOf(loaded['expansion_vessel'], 'port_in'), at(PLACE.expansionTee, [0, 1, 0]), COLD, 'glass', 0.02, ['y', 'z', 'x']);
@@ -452,8 +452,10 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const chips = {
     outdoor: chip(above(odu), 'Outside'),
     // below the hydro unit, on its outgoing flow and incoming return pipes (George's review)
-    flow: chip(wp(hydro, 'port_flow_out', -0.42, 0.15).add(new THREE.Vector3(0.32, 0, 0)), 'Flow', 'hot'),
-    ret: chip(wp(hydro, 'port_return_in', -0.42, 0.15).add(new THREE.Vector3(-0.32, 0, 0)), 'Return', 'cold'),
+    // On their own pipe runs, clear of the refrigerant pair that rises at the hydro unit's left:
+    // Flow sits on the hot run from the hydro unit towards the diverter, Return on the low return run along the wall.
+    flow: chip(new THREE.Vector3(wp(hydro, 'port_flow_out').x + 0.75, wp(hydro, 'port_flow_out').y - 0.02, -2.25), 'Flow', 'hot'),
+    ret: chip(new THREE.Vector3(wp(hydro, 'port_return_in').x + 1.35, PLACE.returnJunction[1] + 0.16, -2.2), 'Return', 'cold'),
     // collector labels at the far end of the manifold, level with their bars
     flowCollector: chip(wp(manifoldEnd, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot'),
     returnCollector: chip(wp(manifoldEnd, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold'),

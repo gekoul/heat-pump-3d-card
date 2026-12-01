@@ -7,7 +7,7 @@ from kit import shapes, tank
 R_OUT = 0.40  # Ø800 incl. insulation (500 L class)
 
 REQUIRED_NODES = ["buffer_tank", "top_dome", "body", "plinth", "water", "shell_cut",
-                  "port_top_in", "port_bottom_out", "port_sec_flow", "port_sec_return", "probe_top", "probe_bottom"]
+                  "port_primary_in", "port_primary_out", "port_sec_flow", "port_sec_return", "probe_top", "probe_bottom"]
 STRETCH = {"base": tank.BASE, "length": tank.LENGTH, "scale": tank.SCALE_NODES, "innerDiameter": 2 * (R_OUT - 0.056)}
 
 
@@ -16,8 +16,10 @@ def build():
     tank.build_tank(root, R_OUT)
     b, L = tank.BASE, tank.LENGTH
 
-    tank.side_stub(root, "prim_in", 180, b + 0.90 * L, R_OUT, pipe_r=0.016, port_name="port_top_in")
-    tank.side_stub(root, "prim_out", 180, b + 0.10 * L, R_OUT, pipe_r=0.016, port_name="port_bottom_out")
+    # Primary (heat pump side, -X): hot in at the middle, return to the pump from the bottom.
+    # Secondary (+X): hot out to the underfloor from the top, underfloor return in low. (George, 2026-12-01)
+    tank.side_stub(root, "prim_in", 180, b + 0.50 * L, R_OUT, pipe_r=0.016, port_name="port_primary_in")
+    tank.side_stub(root, "prim_out", 180, b + 0.10 * L, R_OUT, pipe_r=0.016, port_name="port_primary_out")
     tank.side_stub(root, "sec_flow", 0, b + 0.80 * L, R_OUT, pipe_r=0.016, port_name="port_sec_flow")
     tank.side_stub(root, "sec_ret", 0, b + 0.20 * L, R_OUT, pipe_r=0.016, port_name="port_sec_return")
     # spare tappings, capped (real buffers have several)

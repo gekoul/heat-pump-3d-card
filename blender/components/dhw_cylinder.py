@@ -23,6 +23,7 @@ def build():
     coil_r = r_in - 0.055
     z_hi, z_lo = b + 0.58 * L, b + 0.14 * L
     shapes.helix("coil", coil_r, z_hi, z_lo, 7, 0.013, start_angle=0.0, mat="copper", parent=root)
+    # Hot flow enters the coil at the middle, cooled water leaves from the bottom (George, 2026-12-01).
     for tag, z in (("in", z_hi), ("out", z_lo)):
         shapes.tube(f"coil_{tag}_lead", [(coil_r, 0, z), (R_OUT, 0, z)], 0.013, mat="copper", parent=root)
         tank.side_stub(root, f"coil_{tag}", 0, z, R_OUT, pipe_r=0.014, port_name=f"port_coil_{tag}")
