@@ -14,7 +14,8 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) =
 
 const STATE: PlantState = {
   mode: 'heating', compressor: true, primaryFlow: true, diverter: 'heating', secondaryFlow: true,
-  zones: [{ name: 'Attic', open: false, heating: false }, { name: 'Bedrooms', open: true, heating: true }],
+  zones: [{ name: 'Attic', open: false, heating: false, temp: null }, { name: 'Bedrooms', open: true, heating: true, temp: 21 }],
+  stats: [],
   temps: { outdoor: 6.2, flow: 34.1, ret: 30.6, dhwTop: null, dhwBottom: 39, bufTop: 33.4, bufBottom: 29.8 },
   kpi: { heatKw: 5.3, cop: null, powerKw: 1.62 },
   reasons: { compressor: 'power 1620 W > 300 W', mode: 'duty = Heating' },

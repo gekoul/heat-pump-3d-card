@@ -1,8 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from './types';
 import { validateConfig, type HeatPumpCardConfig } from './config';
-import { deriveState } from './state/derive';
-import { deriveState as _derive, type PlantState } from './state/derive';
+import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
 import './ui/hud';
 
@@ -43,14 +42,23 @@ export class HeatPump3dCard extends LitElement {
 
   setConfig(config: unknown): void {
     this._config = validateConfig(config);
-    if (this._engine) {            // a new config means a new scene
-      this._engine.dispose();
-      this._engine = undefined;
-      this._gen++;
-      this._mounting = false;
-      this.updateComplete.then(() => this._maybeMount());
-    }
+    // A new config means a new scene — also when the previous one is still loading (HA's YAML editor calls
+    // setConfig on every keystroke). Bumping the generation makes a late-arriving old engine dispose itself.
+    this._reset();
+    if (this._hass) this._state = _derive(this._config, this._hass);
+    if (this.isConnected) this.updateComplete.then(() => this._maybeMount());
   }
+
+  /** Drop the current/pending scene and any load error so the next mount starts clean. */
+  private _reset(): void {
+    this._gen++;
+    this._mounting = false;
+    this._engine?.dispose();
+    this._engine = undefined;
+    this._error = undefined;
+    clearTimeout(this._retry);
+  }
+  private _retry?: ReturnType<typeof setTimeout>;
 
   set hass(h: HomeAssistant) {
     this._hass = h;
@@ -65,15 +73,13 @@ export class HeatPump3dCard extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this._error = undefined;     // a tablet waking up / a view switch gets a fresh attempt
     this.updateComplete.then(() => this._maybeMount());
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    this._gen++;
-    this._mounting = false;
-    this._engine?.dispose();
-    this._engine = undefined;
+    this._reset();
   }
 
   protected updated(): void {
@@ -96,7 +102,11 @@ export class HeatPump3dCard extends LitElement {
       engine.onPick((role) => this._onPick(role));
       if (this._hass) engine.apply(deriveState(this._config, this._hass));
     } catch (e) {
-      if (gen === this._gen) this._error = (e as Error)?.message ?? String(e);
+      if (gen === this._gen) {
+        this._error = (e as Error)?.message ?? String(e);
+        // transient failures (HA or Wi-Fi not up yet) recover by themselves
+        this._retry = setTimeout(() => { if (gen === this._gen) { this._error = undefined; this._maybeMount(); } }, 30000);
+      }
     } finally {
       if (gen === this._gen) this._mounting = false;
     }

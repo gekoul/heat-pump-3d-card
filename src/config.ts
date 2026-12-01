@@ -4,6 +4,13 @@ export const MAX_UNDERFLOOR = 8;
 export const MAX_FAN_COILS = 6;
 export const MAX_STATISTICS = 8;
 
+/** Every single-entity sensor role the card understands (the editor offers one picker per role). */
+export const ROLES = [
+  'outdoor_temp', 'flow_temp', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
+  'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
+] as const;
+export type RoleName = (typeof ROLES)[number];
+
 export interface ThresholdRule { entity: string; above: number }
 
 export interface HeatPumpCardConfig {
@@ -18,7 +25,7 @@ export interface HeatPumpCardConfig {
   emitters: { underfloor: string[]; fan_coils: string[] };
   /** Role → entity id. `zones` lists one valve entity per underfloor zone, in order; `zone_temps` (optional)
    *  one room/floor temperature per zone, same order. */
-  entities: Record<string, string | undefined> & { zones: string[]; zone_temps: string[] };
+  entities: Partial<Record<RoleName, string>> & { zones: string[]; zone_temps: string[] };
   /** Up to 8 HA entities shown as statistics tiles on the plant-room floor (e.g. energy today, COP today). */
   statistics: { entity: string; name?: string }[];
   rules: {
@@ -91,7 +98,10 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     mixing_valve: r.mixing_valve === true,
     secondary_pump: r.secondary_pump !== false && r.template === 'buffered',
     emitters: { underfloor, fan_coils },
-    entities: { ...ent, zones, zone_temps },
+    entities: {
+      ...Object.fromEntries(ROLES.filter((k) => typeof ent[k] === 'string' && ent[k]).map((k) => [k, ent[k] as string])),
+      zones, zone_temps,
+    },
     statistics,
     rules: {
       compressor_on: thr(rules.compressor_on, 'power', 300),

@@ -11,8 +11,13 @@ export const LOOP_IDLE: [number, number, number] = [0.32, 0.30, 0.30];
  * Colour at position `t` along the loop (0 = inlet, 1 = outlet). While the zone is heating the water cools
  * gradually from LOOP_HOT to LOOP_COLD as it gives its heat to the floor; otherwise the loop is uniform.
  */
-export function loopColor(t: number, heating: boolean): [number, number, number] {
-  if (!heating) return [...LOOP_IDLE];
+export function loopColor(t: number, active: boolean, cooling = false): [number, number, number] {
+  if (!active) return [...LOOP_IDLE];
   const k = Math.min(1, Math.max(0, t));
-  return [0, 1, 2].map((i) => LOOP_HOT[i] + (LOOP_COLD[i] - LOOP_HOT[i]) * k) as [number, number, number];
+  // Heating: hot red in → blue out. Cooling: cold blue in → paler, slightly warmer blue out (never the heating red).
+  const [a, b] = cooling ? [LOOP_COLD, LOOP_COOL_OUT] : [LOOP_HOT, LOOP_COLD];
+  return [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * k) as [number, number, number];
 }
+
+/** Water leaving a cooling loop, having picked up heat from the floor. */
+export const LOOP_COOL_OUT: [number, number, number] = [0.6, 0.78, 1.0];

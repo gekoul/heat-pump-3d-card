@@ -26,6 +26,13 @@ describe('underfloor loop colour', () => {
     expect(close(loopColor(1, false), LOOP_IDLE)).toBe(true);
   });
 
+  it('cooling_runs_cold_at_inlet_warming_towards_outlet', () => {
+    const inlet = loopColor(0, true, true), outlet = loopColor(1, true, true);
+    expect(close(inlet, LOOP_COLD)).toBe(true);
+    expect(outlet[0]).toBeGreaterThan(inlet[0]);   // warmer (less blue-dominant) on the way out
+    expect(outlet[0]).toBeLessThan(LOOP_HOT[0]);   // but never the heating red
+  });
+
   it('clamps_out_of_range', () => {
     expect(close(loopColor(-0.2, true), LOOP_HOT)).toBe(true);
     expect(close(loopColor(1.3, true), LOOP_COLD)).toBe(true);

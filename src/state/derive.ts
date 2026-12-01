@@ -1,4 +1,4 @@
-import type { HeatPumpCardConfig } from '../config';
+import type { HeatPumpCardConfig, RoleName } from '../config';
 import type { HomeAssistant } from '../types';
 import { readNumber, readOnOff, readStat, readText } from './read';
 
@@ -32,7 +32,7 @@ const DUTY_MODE: Record<string, Mode> = {
 
 /** Resolves a rule's `entity` (a role name like 'power', or a literal entity id). */
 function resolve(cfg: HeatPumpCardConfig, roleOrId: string): string | undefined {
-  return roleOrId.includes('.') ? roleOrId : cfg.entities[roleOrId];
+  return roleOrId.includes('.') ? roleOrId : cfg.entities[roleOrId as RoleName];
 }
 
 export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): PlantState {

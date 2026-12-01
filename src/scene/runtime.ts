@@ -84,7 +84,9 @@ function roundedPath(pts: THREE.Vector3[], r = 0.08): THREE.CurvePath<THREE.Vect
 }
 
 /** `dir` 1 = water moves from the pipe's start to its end; -1 = the other way. */
-interface PipeRig { tex: THREE.Texture; core: THREE.MeshStandardMaterial; act: number; target: number; dir: number }
+interface PipeRig { tex: THREE.Texture; core: THREE.MeshStandardMaterial; act: number; target: number; dir: number; base: number; hot: boolean }
+/** In cooling the supply runs cold and the return comes back slightly warmer. */
+const COOL_SUPPLY = 0x3a9dff, COOL_RETURN = 0x9fe0ff;
 
 /* ----------------------------------------------------------------- runtime */
 
@@ -332,7 +334,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       scene.add(sh);
       disposables.push(shGeo);
     }
-    pipes[key] = { tex, core, act: 0, target: 0, dir: reverse ? -1 : 1 };
+    pipes[key] = { tex, core, act: 0, target: 0, dir: reverse ? -1 : 1, base: color, hot: color === HOT || color === WARM };
   }
   const at = (p: V3, d: V3) => ({ p: v(p), d: v(d).normalize() });
 
@@ -363,7 +365,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // --- UFH loops: red → blue gradient while heating, pulses travel through it ------
   const loopLen = MANIFEST['ufh_panel'].loopLength ?? 10;
-  interface LoopRig { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; tex: THREE.Texture; heating: boolean | null; act: number }
+  interface LoopRig { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; tex: THREE.Texture; heating: boolean | null; cooling: boolean; act: number }
   const loops: LoopRig[] = panels.map((panel) => {
     const mesh = byName(panel, 'loop') as THREE.Mesh;
     const geo = (mesh.geometry as THREE.BufferGeometry).clone();
@@ -375,14 +377,15 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     tintEmissiveByVertexColor(mat);
     mesh.material = mat;
     disposables.push(geo, mat, tex);
-    return { geo, mat, tex, heating: null, act: 0 };
+    return { geo, mat, tex, heating: null, cooling: false, act: 0 };
   });
-  function paintLoop(l: LoopRig, heating: boolean) {
+  function paintLoop(l: LoopRig, active: boolean, cooling = false) {
     const uv = l.geo.getAttribute('uv');
     const colors = new Float32Array(uv.count * 3);
-    for (let i = 0; i < uv.count; i++) colors.set(loopColor(uv.getX(i) / loopLen, heating), i * 3);
+    for (let i = 0; i < uv.count; i++) colors.set(loopColor(uv.getX(i) / loopLen, active, cooling), i * 3);
     l.geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    l.heating = heating;
+    l.heating = active;
+    l.cooling = cooling;
   }
   loops.forEach((l) => paintLoop(l, false));
 
@@ -514,9 +517,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       expansion: false,
     };
     s.zones.forEach((z, i) => { on[`zone_${i}_flow`] = z.heating; on[`zone_${i}_return`] = z.heating; });
-    for (const k in pipes) pipes[k].target = on[k] ? 1 : 0;
+    const cooling = s.mode === 'cooling';
+    for (const k in pipes) {
+      const p = pipes[k];
+      p.target = on[k] ? 1 : 0;
+      if (!k.startsWith('ref_')) p.core.emissive.setHex(cooling ? (p.hot ? COOL_SUPPLY : COOL_RETURN) : p.base);
+    }
     s.zones.forEach((z, i) => {
-      if (loops[i] && loops[i].heating !== z.heating) paintLoop(loops[i], z.heating);
+      if (loops[i] && (loops[i].heating !== z.heating || loops[i].cooling !== cooling)) paintLoop(loops[i], z.heating, cooling);
       if (leds.zones[i]) leds.zones[i].emissiveIntensity = z.open ? 2 : 0;
     });
     leds.odu.emissiveIntensity = s.compressor ? 3 : 0.2;
@@ -532,7 +540,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     chips.bufBottom.textContent = formatTemp(s.temps.bufBottom);
     zoneChips.forEach((el, i) => {
       const z = s.zones[i];
-      el.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.heating ? 'heating' : z?.open ? 'valve open' : 'off');
+      el.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.heating ? (s.mode === 'cooling' ? 'cooling' : 'heating') : z?.open ? 'valve open' : 'off');
       el.parentElement!.classList.toggle('off', !z?.heating);
     });
     drawStats(s);

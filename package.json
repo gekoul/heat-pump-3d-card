@@ -8,8 +8,9 @@
   "private": true,
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
-    "build": "vite build",
-    "test": "vitest run"
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "lit": "3.3.3",
@@ -19,6 +20,7 @@
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",
+    "@types/node": "26.6.11",
     "@types/three": "0.187.0",
     "jsdom": "31.0.1",
     "meshoptimizer": "1.3.0",

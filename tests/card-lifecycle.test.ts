@@ -77,6 +77,38 @@ describe('card lifecycle', () => {
     expect(live.size).toBe(0);
   });
 
+  it('set_config_during_mount_rebuilds_for_the_new_config', async () => {
+    const resolvers: ((e: unknown) => void)[] = [];
+    createEngine.mockImplementation(() => new Promise((r) => resolvers.push(r)));
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig(CONFIG);
+    document.body.appendChild(card);
+    await settle();
+    card.setConfig({ ...CONFIG, dhw: { litres: 200 } }); // edited while the first scene is still loading
+    await settle();
+    resolvers.forEach((r) => r(fakeEngine()));
+    await settle();
+    expect(createEngine).toHaveBeenCalledTimes(2);
+    expect((createEngine.mock.calls[1][1] as { dhw: { litres: number } }).dhw.litres).toBe(200);
+    expect(live.size).toBe(1); // the stale first engine was disposed
+    card.remove();
+  });
+
+  it('load_error_recovers_on_config_change_and_reconnect', async () => {
+    createEngine.mockRejectedValueOnce(new Error('outdoor_split.glb: 404')).mockImplementation(async () => fakeEngine());
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig(CONFIG);
+    document.body.appendChild(card);
+    await settle();
+    card.remove();
+    document.body.appendChild(card);       // e.g. tablet wakes, view switched back
+    await settle();
+    await card.updateComplete;
+    expect(createEngine).toHaveBeenCalledTimes(2);
+    expect(card.shadowRoot!.textContent).not.toContain('404');
+    card.remove();
+  });
+
   it('asset_load_error_is_shown', async () => {
     createEngine.mockRejectedValue(new Error('outdoor_split.glb: 404'));
     const card = document.createElement('heat-pump-3d-card') as Card;
