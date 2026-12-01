@@ -58,6 +58,7 @@ def main():
         manifest[name] = {"nodes": list(mod.REQUIRED_NODES), "portAxis": "+Y"}
         if getattr(mod, "STRETCH", None):
             manifest[name]["stretch"] = mod.STRETCH
+        manifest[name].update(getattr(mod, "META", {}))
         if not a.no_preview:
             preview.render_turntable(root, os.path.join(a.preview, name))
         print(f"[build] {name}: {time.time() - t0:.1f}s")

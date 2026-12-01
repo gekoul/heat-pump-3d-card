@@ -152,6 +152,7 @@
       "port_in",
       "port_out"
     ],
-    "portAxis": "+Y"
+    "portAxis": "+Y",
+    "loopLength": 7.0925
   }
 }

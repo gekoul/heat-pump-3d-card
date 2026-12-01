@@ -254,6 +254,7 @@ def tube_uv(name, points, radius, mat, parent=None, corner=0.0, resolution=6, ri
                 loop[uv].uv = c
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     o = mesh_from_bmesh(name, bm, parent)
+    o["uv_length"] = s   # total length in metres (max U)
     return _finish(o, mat, 0.0, smooth=True)
 
 
