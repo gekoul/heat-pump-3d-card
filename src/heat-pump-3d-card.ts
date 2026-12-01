@@ -2,10 +2,19 @@ import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from './types';
 import { validateConfig, type HeatPumpCardConfig } from './config';
 import { deriveState } from './state/derive';
+import { deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
+import './ui/hud';
+
+const ENGINEER_KEY = 'hp3d.engineer';
+const readEngineer = (): boolean => {
+  try { return localStorage.getItem(ENGINEER_KEY) === '1'; } catch { return false; }
+};
 
 export class HeatPump3dCard extends LitElement {
-  static properties = { _error: { state: true } };
+  static properties = { _error: { state: true }, _state: { state: true }, _engineer: { state: true } };
+  private _state?: PlantState;
+  private _engineer = readEngineer();
 
   private _config?: HeatPumpCardConfig;
   private _hass?: HomeAssistant;
@@ -19,6 +28,15 @@ export class HeatPump3dCard extends LitElement {
     :host { display: block; }
     ha-card { overflow: hidden; background: #070a12; }
     .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; }
+    .engbtn { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; font: 600 12px system-ui, sans-serif;
+      color: #aab4c8; background: rgba(16, 20, 32, 0.6); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 999px;
+      padding: 7px 14px; cursor: pointer; backdrop-filter: blur(10px); }
+    .engbtn.on { background: #e9eef8; color: #0a0e18; }
+    .stage .chip { padding: 4px 9px; border-radius: 9px; background: rgba(12, 16, 26, 0.62); border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #f2f5fb; font: 600 12px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+    .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7f8aa3; font-weight: 500; }
+    .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
+    .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
     .error { padding: 16px; color: #ffb39f; font: 14px/1.5 var(--paper-font-body1_-_font-family, system-ui, sans-serif); }
   `;
 
@@ -35,7 +53,9 @@ export class HeatPump3dCard extends LitElement {
 
   set hass(h: HomeAssistant) {
     this._hass = h;
-    if (this._engine && this._config) this._engine.apply(deriveState(this._config, h));
+    if (!this._config) return;
+    this._state = _derive(this._config, h);
+    this._engine?.apply(this._state);
   }
 
   getCardSize(): number {
@@ -81,13 +101,31 @@ export class HeatPump3dCard extends LitElement {
     }
   }
 
-  /** Overridden in Task 9 (tap a component → HA history popup). */
-  protected _onPick(_role: string): void {}
+  /** Tap a component → HA's more-info (history) popup for its main entity. */
+  protected _onPick(role: string): void {
+    const e = this._config?.entities;
+    if (!e) return;
+    const zone = /^zone_(\d+)$/.exec(role);
+    const ROLE_ENTITY: Record<string, string | undefined> = {
+      outdoor: e.outdoor_temp, dhw: e.dhw_top, buffer: e.buffer_top, hydro: e.flow_temp, circulator: e.secondary_pump_power,
+    };
+    const entityId = zone ? e.zones[Number(zone[1])] : ROLE_ENTITY[role];
+    if (!entityId) return;
+    this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true }));
+  }
+
+  private _toggleEngineer(): void {
+    this._engineer = !this._engineer;
+    try { localStorage.setItem(ENGINEER_KEY, this._engineer ? '1' : '0'); } catch { /* storage may be blocked */ }
+  }
 
   render() {
     return html`<ha-card>
       ${this._error ? html`<div class="error">Heat Pump 3D Card could not load: ${this._error}</div>` : nothing}
-      <div class="stage" ?hidden=${!!this._error}></div>
+      <div class="stage ${this._engineer ? 'eng' : ''}" ?hidden=${!!this._error}>
+        <hp3d-hud .state=${this._state} ?engineer=${this._engineer}></hp3d-hud>
+        <button class="engbtn ${this._engineer ? 'on' : ''}" @click=${() => this._toggleEngineer()}>Engineer view</button>
+      </div>
     </ha-card>`;
   }
 }

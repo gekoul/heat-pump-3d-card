@@ -1,0 +1,72 @@
+import { vi } from 'vitest';
+
+let pickCb: ((role: string) => void) | null = null;
+vi.mock('../src/scene/engine', () => ({
+  createEngine: async () => ({ apply: vi.fn(), dispose: vi.fn(), onPick: (cb: (r: string) => void) => { pickCb = cb; } }),
+}));
+
+import '../src/heat-pump-3d-card';
+import '../src/ui/hud';
+import { formatTemp, formatPower, formatCop } from '../src/ui/format';
+import type { PlantState } from '../src/state/derive';
+
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+const STATE: PlantState = {
+  mode: 'heating', compressor: true, primaryFlow: true, diverter: 'heating', secondaryFlow: true,
+  zones: [{ name: 'Attic', open: false, heating: false }, { name: 'Bedrooms', open: true, heating: true }],
+  temps: { outdoor: 6.2, flow: 34.1, ret: 30.6, dhwTop: null, dhwBottom: 39, bufTop: 33.4, bufBottom: 29.8 },
+  kpi: { heatKw: 5.3, cop: null, powerKw: 1.62 },
+  reasons: { compressor: 'power 1620 W > 300 W', mode: 'duty = Heating' },
+};
+
+describe('ui', () => {
+  it('pick_fires_more_info', async () => {
+    const card = document.createElement('heat-pump-3d-card') as HTMLElement & { setConfig(c: unknown): void };
+    card.setConfig({
+      template: 'buffered',
+      emitters: { underfloor: ['Attic', 'Bedrooms'] },
+      entities: { zones: ['binary_sensor.attic_valve', 'binary_sensor.bedrooms_valve'], dhw_top: 'sensor.boiler_top' },
+    });
+    document.body.appendChild(card);
+    await settle();
+    const seen: string[] = [];
+    card.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    pickCb!('zone_1');
+    pickCb!('dhw');
+    expect(seen).toEqual(['binary_sensor.bedrooms_valve', 'sensor.boiler_top']);
+    card.remove();
+  });
+
+  it('hud_shows_dash_for_null', async () => {
+    const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; updateComplete: Promise<unknown> };
+    hud.state = STATE;
+    document.body.appendChild(hud);
+    await hud.updateComplete;
+    const text = hud.shadowRoot!.textContent!;
+    expect(text).toContain('—');
+    expect(text).not.toContain('NaN');
+    expect(text).toContain('5.3');
+    hud.remove();
+  });
+
+  it('engineer_shows_reasons', async () => {
+    const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; engineer: boolean; updateComplete: Promise<unknown> };
+    hud.state = STATE;
+    hud.engineer = true;
+    document.body.appendChild(hud);
+    await hud.updateComplete;
+    expect(hud.shadowRoot!.textContent).toContain('power 1620 W > 300 W');
+    hud.remove();
+  });
+
+  it('no_data_mark', () => {
+    expect(formatTemp(null)).toBe('no data');
+    expect(formatTemp(46.24)).toBe('46.2 °C');
+    expect(formatPower(0.019)).toBe('19 W');
+    expect(formatPower(1.62)).toBe('1.62 kW');
+    expect(formatPower(null)).toBe('—');
+    expect(formatCop(null)).toBe('—');
+    expect(formatCop(3.271)).toBe('3.27');
+  });
+});

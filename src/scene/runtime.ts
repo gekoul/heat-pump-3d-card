@@ -11,6 +11,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { formatTemp } from '../ui/format';
 import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
 import type { PlantState } from '../state/derive';
@@ -369,6 +371,38 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     zones: modules.map((m) => emissiveOf(m, 'actuator_led')),
   };
 
+  // --- 3D-anchored labels (styled by the card: .chip, .hot, .cold, .off, .engonly) -------------
+  const labelRenderer = new CSS2DRenderer();
+  labelRenderer.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+  host.appendChild(labelRenderer.domElement);
+  function chip(anchor: THREE.Vector3, label: string, cls = ''): HTMLElement {
+    const el = document.createElement('div');
+    el.className = `chip ${cls}`;
+    el.innerHTML = label ? `<span>${label}</span><b></b>` : '<b></b>';
+    const o = new CSS2DObject(el);
+    o.position.copy(anchor);
+    scene.add(o);
+    return el.querySelector('b')!;
+  }
+  const wp = (root: THREE.Object3D, n: string, dy = 0, dz = 0) => byName(root, n).getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, dy, dz));
+  const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
+  const above = (o: THREE.Object3D, dy = 0.25) => { const b = box(o); return new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + dy, (b.min.z + b.max.z) / 2); };
+  const chips = {
+    outdoor: chip(above(odu), 'Outside'),
+    flow: chip(wp(hydro, 'display', 0.55, 0.2).add(new THREE.Vector3(0.45, 0, 0)), 'Flow', 'hot'),
+    ret: chip(wp(hydro, 'display', 0.55, 0.2).add(new THREE.Vector3(-0.45, 0, 0)), 'Return', 'cold'),
+    dhwTop: chip(wp(dhw, 'probe_top', 0, 0.25), 'Hot water', 'hot'),
+    bufTop: chip(wp(buffer, 'probe_top', 0, 0.25), 'Buffer', 'hot'),
+    dhwBottom: chip(wp(dhw, 'probe_bottom', 0, 0.25), 'Cylinder bottom', 'cold engonly'),
+    bufBottom: chip(wp(buffer, 'probe_bottom', 0, 0.25), 'Buffer bottom', 'cold engonly'),
+  };
+  const zoneChips = panels.map((p, i) => {
+    const b = box(p);
+    const el = chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), '');
+    el.textContent = cfg.emitters.underfloor[i];
+    return el.parentElement!;
+  });
+
   // hydro display (canvas texture on the UV-mapped `display` plane)
   const dispCanvas = document.createElement('canvas');
   dispCanvas.width = 256; dispCanvas.height = 96;
@@ -411,6 +445,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     leds.diverter.emissiveIntensity = primary ? 3 : 0.2;
     leds.pump.emissiveIntensity = sec ? 2.5 : 0.15;
     drawDisplay(s);
+    chips.outdoor.textContent = formatTemp(s.temps.outdoor);
+    chips.flow.textContent = formatTemp(s.temps.flow);
+    chips.ret.textContent = formatTemp(s.temps.ret);
+    chips.dhwTop.textContent = formatTemp(s.temps.dhwTop);
+    chips.bufTop.textContent = formatTemp(s.temps.bufTop);
+    chips.dhwBottom.textContent = formatTemp(s.temps.dhwBottom);
+    chips.bufBottom.textContent = formatTemp(s.temps.bufBottom);
+    zoneChips.forEach((el, i) => el.classList.toggle('off', !s.zones[i]?.heating));
   }
 
   // --- loop ---------------------------------------------------------------------------
@@ -443,12 +485,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     }
     controls.update();
     composer.render();
+    labelRenderer.render(scene, camera);
   }
   function resize() {
     const { w, h } = size();
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     bloom.setSize(w, h);
+    labelRenderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -504,6 +548,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
+      labelRenderer.domElement.remove();
     },
   };
 }
