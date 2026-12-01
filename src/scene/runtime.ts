@@ -19,7 +19,7 @@ import type { PlantState } from '../state/derive';
 import type { Engine, EngineOptions } from './engine';
 import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, type V3 } from './layout-t1';
 import { routePipe, type Axis } from './pipes';
-import { tankHeightForLitres } from './tanks';
+import { layerColors, tankHeightForLitres } from './tanks';
 import { loopColor } from './zones';
 
 type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
@@ -92,6 +92,21 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const base = opts.assetBase ?? (globalThis as { HP3D_ASSET_BASE?: string }).HP3D_ASSET_BASE ?? new URL(/* @vite-ignore */ './assets/', import.meta.url).href;
   const disposables: { dispose(): void }[] = [];
 
+  // --- models (loaded BEFORE any GPU resources exist, so a failed load leaks nothing) ---------
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const load = (name: string) =>
+    loader.loadAsync(`${base}${name}.glb`).then(
+      (g) => g.scene,
+      (e: unknown) => {
+        const status = (e as { target?: { status?: number } })?.target?.status;
+        throw new Error(`${name}.glb: ${status ?? (e as Error)?.message ?? 'failed to load'}`);
+      },
+    );
+  const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
+    'manifold_port', 'manifold_end', 'ufh_panel', 'expansion_vessel'];
+  const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;
+
   // --- renderer -------------------------------------------------------------
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -140,21 +155,6 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.35, 1.25);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-
-  // --- models -----------------------------------------------------------------
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  const load = (name: string) =>
-    loader.loadAsync(`${base}${name}.glb`).then(
-      (g) => g.scene,
-      (e: unknown) => {
-        const status = (e as { target?: { status?: number } })?.target?.status;
-        throw new Error(`${name}.glb: ${status ?? (e as Error)?.message ?? 'failed to load'}`);
-      },
-    );
-  const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
-    'manifold_port', 'manifold_end', 'ufh_panel', 'expansion_vessel'];
-  const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;
 
   const pickable: THREE.Object3D[] = [];
   function place(name: string, pos: V3, rotY = 0, role?: string, clone = false): THREE.Object3D {
@@ -387,32 +387,38 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   loops.forEach((l) => paintLoop(l, false));
 
   // --- tanks: water colour by temperature layers -------------------------------------
-  interface WaterRig { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; minY: number; maxY: number }
+  // One colour attribute per tank, created once and updated in place (no per-frame allocation on wall tablets);
+  // repainted only when the temperatures or the thermocline actually change.
+  interface WaterRig { geo: THREE.BufferGeometry; colors: THREE.BufferAttribute; ys: Float32Array; minY: number; maxY: number; sig: string }
   function waterRig(root: THREE.Object3D): WaterRig {
     const mesh = byName(root, 'water') as THREE.Mesh;
     const geo = (mesh.geometry as THREE.BufferGeometry).clone();
     mesh.geometry = geo;
     geo.computeBoundingBox();
+    const pos = geo.getAttribute('position');
+    const ys = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) ys[i] = pos.getY(i);
+    const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+    colors.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('color', colors);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.78, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.35, depthWrite: false });
     tintEmissiveByVertexColor(mat);
     mesh.material = mat;
     mesh.renderOrder = 1;
     disposables.push(geo, mat);
-    return { geo, mat, minY: geo.boundingBox!.min.y, maxY: geo.boundingBox!.max.y };
+    return { geo, colors, ys, minY: geo.boundingBox!.min.y, maxY: geo.boundingBox!.max.y, sig: '' };
   }
   const waterDhw = waterRig(dhw), waterBuf = waterRig(buffer);
+  const NO_DATA: [number, number, number] = [0.33, 0.36, 0.4];
+  const rgb = (c: THREE.Color): [number, number, number] => [c.r, c.g, c.b];
   function paintWater(w: WaterRig, top: number | null, bottom: number | null, thermocline: number, soft = 0.2) {
-    const pos = w.geo.getAttribute('position');
-    const cTop = top === null ? new THREE.Color(0x555b66) : tempColor(top);
-    const cBot = bottom === null ? cTop.clone() : tempColor(bottom);
-    const colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const t = (pos.getY(i) - w.minY) / (w.maxY - w.minY);
-      const k = THREE.MathUtils.smoothstep(t, thermocline - soft / 2, thermocline + soft / 2);
-      const c = cBot.clone().lerp(cTop, k);
-      colors.set([c.r, c.g, c.b], i * 3);
-    }
-    w.geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const sig = `${top}|${bottom}|${thermocline.toFixed(3)}`;
+    if (sig === w.sig) return;
+    w.sig = sig;
+    const cTop = top === null ? NO_DATA : rgb(tempColor(top));
+    const cBot = bottom === null ? cTop : rgb(tempColor(bottom));
+    layerColors(w.colors.array as Float32Array, w.ys, w.minY, w.maxY, cTop, cBot, thermocline, soft);
+    w.colors.needsUpdate = true;
   }
 
   // --- live parts ------------------------------------------------------------------
