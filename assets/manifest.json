@@ -3,6 +3,7 @@
     "nodes": [
       "outdoor_split",
       "fan",
+      "fan_2",
       "led_status",
       "port_ref_gas",
       "port_ref_liquid"
