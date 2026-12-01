@@ -27,6 +27,8 @@ export class Hp3dHud extends LitElement {
       font: 11.5px/1.55 Consolas, ui-monospace, monospace; color: #b9c7e4; }
     .eng b { color: #8fb3ff; font-weight: 600; }
     .eng .row { display: flex; justify-content: space-between; gap: 10px; }
+    .eng .sec { margin: 6px 0 2px; font: 600 9.5px system-ui, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; color: #6f7c97; }
+    .eng .sec:first-child { margin-top: 0; }
   `;
 
   render() {
@@ -40,7 +42,13 @@ export class Hp3dHud extends LitElement {
       </div>
       <div class="pill ${s.mode}"><i></i>${MODE_LABEL[s.mode] ?? s.mode}</div>
       ${this.engineer ? html`<div class="eng">
-        ${Object.entries(s.reasons).map(([k, v]) => html`<div class="row"><b>${k}</b><span>${v}</span></div>`)}
+        <div class="sec">Energy</div>
+        <div class="row"><b>Electricity in</b><span>${formatPower(s.kpi.powerKw)} · ${s.reasons.power ?? ''}</span></div>
+        <div class="row"><b>Heat out</b><span>${s.kpi.heatKw === null ? '—' : `${s.kpi.heatKw.toFixed(2)} kW`} · ${s.reasons.heat ?? 'no source'}</span></div>
+        <div class="row"><b>COP</b><span>${formatCop(s.kpi.cop)} · ${s.reasons.cop ?? ''}</span></div>
+        <div class="sec">Rules</div>
+        ${Object.entries(s.reasons).filter(([k]) => !['power', 'heat', 'cop'].includes(k))
+          .map(([k, v]) => html`<div class="row"><b>${k}</b><span>${v}</span></div>`)}
         <div class="row"><b>ΔT</b><span>${s.temps.flow !== null && s.temps.ret !== null ? `${(s.temps.flow - s.temps.ret).toFixed(1)} K` : 'no data'}</span></div>
         <div class="row"><b>cylinder bottom</b><span>${formatTemp(s.temps.dhwBottom)}</span></div>
         <div class="row"><b>buffer bottom</b><span>${formatTemp(s.temps.bufBottom)}</span></div>

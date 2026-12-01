@@ -40,6 +40,20 @@ describe('validateConfig', () => {
     ).toThrow(/8/);
   });
 
+  it('zone_temps_count_must_match_when_given', () => {
+    const base = { template: 'buffered', emitters: { underfloor: ['A', 'B'] } };
+    expect(() => validateConfig({ ...base, entities: { zones: ['z.a', 'z.b'], zone_temps: ['t.a'] } })).toThrow(/2.*1|1.*2/);
+    expect(validateConfig({ ...base, entities: { zones: ['z.a', 'z.b'] } }).entities.zone_temps).toEqual([]);
+  });
+
+  it('statistics_defaults_and_max_8', () => {
+    expect(validateConfig({ template: 'buffered', entities: {} }).statistics).toEqual([]);
+    const s = validateConfig({ template: 'buffered', entities: {}, statistics: [{ entity: 'sensor.e', name: 'Energy today' }, 'sensor.f'] });
+    expect(s.statistics).toEqual([{ entity: 'sensor.e', name: 'Energy today' }, { entity: 'sensor.f' }]);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ entity: `sensor.s${i}` }));
+    expect(() => validateConfig({ template: 'buffered', entities: {}, statistics: nine })).toThrow(/8/);
+  });
+
   it('flow_rate_is_optional', () => {
     const c = validateConfig({ template: 'buffered', entities: {}, rules: { flow_rate_lpm: 36 } });
     expect(c.rules.flow_rate_lpm).toBe(36);

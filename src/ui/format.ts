@@ -9,6 +9,14 @@ export const formatHeat = (kw: number | null): string => (kw === null ? '—' : 
 
 export const formatCop = (c: number | null): string => (c === null ? '—' : c.toFixed(2));
 
+/** Statistics tile value: sensible decimals for the magnitude; text states pass through; missing → "no data". */
+export function formatStat(value: number | null, unit: string, text: string | null = null): string {
+  if (value === null) return text ?? 'no data';
+  const a = Math.abs(value);
+  const v = Number.isInteger(value) || a >= 100 ? value.toFixed(0) : a >= 10 ? value.toFixed(1) : value.toFixed(2);
+  return unit ? `${v} ${unit}` : v;
+}
+
 export const MODE_LABEL: Record<string, string> = {
   heating: 'Space heating', cooling: 'Cooling', dhw: 'Hot water', circulating: 'Circulating', idle: 'Idle', unknown: 'No data',
 };

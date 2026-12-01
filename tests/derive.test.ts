@@ -77,6 +77,22 @@ describe('deriveState', () => {
     expect(s.mode).toBe('idle');
   });
 
+  it('zone_temperatures_read_per_floor', () => {
+    const T = ['sensor.t_attic', 'sensor.t_bed', 'sensor.t_ground', 'sensor.t_living'];
+    const c = cfg({}, { ...E, zone_temps: T });
+    const s = deriveState(c, withOverrides([[T[0], '19.4', '°C'], [T[1], '21.0', '°C'], [T[2], 'unavailable'], [T[3], '71.6', '°F']]));
+    expect(s.zones.map((z) => z.temp)).toEqual([19.4, 21.0, null, expect.closeTo(22, 2)]);
+  });
+
+  it('statistics_read_with_units', () => {
+    const c = cfg({ statistics: [{ entity: 'sensor.e_today', name: 'Energy today' }, { entity: 'sensor.missing' }] });
+    const s = deriveState(c, withOverrides([['sensor.e_today', '12.46', 'kWh']]));
+    expect(s.stats).toEqual([
+      { name: 'Energy today', value: 12.46, unit: 'kWh', text: null },
+      { name: 'sensor.missing', value: null, unit: '', text: null },
+    ]);
+  });
+
   it('circulating_pump_shows_primary_flow', () => {
     const s = deriveState(cfg(), withOverrides([[E.duty, 'Circulating'], [E.power, '120', 'W']]));
     expect(s.compressor).toBe(false);

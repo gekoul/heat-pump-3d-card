@@ -7,7 +7,7 @@ vi.mock('../src/scene/engine', () => ({
 
 import '../src/heat-pump-3d-card';
 import '../src/ui/hud';
-import { formatTemp, formatPower, formatCop } from '../src/ui/format';
+import { formatTemp, formatPower, formatCop, formatStat } from '../src/ui/format';
 import type { PlantState } from '../src/state/derive';
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -60,6 +60,22 @@ describe('ui', () => {
     hud.remove();
   });
 
+  it('engineer_shows_energy_section', async () => {
+    const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; engineer: boolean; updateComplete: Promise<unknown> };
+    hud.state = { ...STATE, kpi: { heatKw: 5.3, cop: 3.27, powerKw: 1.62 }, reasons: { ...STATE.reasons, heat: 'heat output sensor', cop: 'heat ÷ power' } };
+    hud.engineer = true;
+    document.body.appendChild(hud);
+    await hud.updateComplete;
+    const t = hud.shadowRoot!.textContent!;
+    expect(t).toContain('Electricity in');
+    expect(t).toContain('1.62 kW');
+    expect(t).toContain('Heat out');
+    expect(t).toContain('heat output sensor');
+    expect(t).toContain('COP');
+    expect(t).toContain('heat ÷ power');
+    hud.remove();
+  });
+
   it('no_data_mark', () => {
     expect(formatTemp(null)).toBe('no data');
     expect(formatTemp(46.24)).toBe('46.2 °C');
@@ -68,5 +84,11 @@ describe('ui', () => {
     expect(formatPower(null)).toBe('—');
     expect(formatCop(null)).toBe('—');
     expect(formatCop(3.271)).toBe('3.27');
+    expect(formatStat(12.46, 'kWh')).toBe('12.5 kWh');
+    expect(formatStat(3.214, '')).toBe('3.21');
+    expect(formatStat(412.6, 'kWh')).toBe('413 kWh');
+    expect(formatStat(null, 'kWh')).toBe('no data');
+    expect(formatStat(23, '')).toBe('23');          // counts stay whole
+    expect(formatStat(null, '', 'Heating')).toBe('Heating');
   });
 });

@@ -40,6 +40,17 @@ export function readOnOff(hass: HomeAssistant, entityId: string | undefined): bo
   return n === null ? null : n > 0;
 }
 
+/** A statistics tile value: number + unit as HA reports it (no conversion), or text for non-numeric states. */
+export function readStat(hass: HomeAssistant, entityId: string): { value: number | null; unit: string; text: string | null; name: string | null } {
+  const e = hass.states[entityId];
+  if (!e) return { value: null, unit: '', text: null, name: null };
+  const unit = (e.attributes.unit_of_measurement ?? '').trim();
+  const value = parseStrict(e.state);
+  const s = e.state.trim();
+  const text = value === null && s !== '' && s !== 'unavailable' && s !== 'unknown' ? s : null;
+  return { value, unit, text, name: (e.attributes.friendly_name as string | undefined) ?? null };
+}
+
 /** Raw state string, or null when unavailable/unknown/missing. */
 export function readText(hass: HomeAssistant, entityId: string | undefined): string | null {
   if (!entityId) return null;

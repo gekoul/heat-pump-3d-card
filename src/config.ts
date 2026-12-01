@@ -2,6 +2,7 @@ export type TemplateId = 'buffered' | 'direct' | 'heating_only';
 export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only'];
 export const MAX_UNDERFLOOR = 8;
 export const MAX_FAN_COILS = 6;
+export const MAX_STATISTICS = 8;
 
 export interface ThresholdRule { entity: string; above: number }
 
@@ -15,8 +16,11 @@ export interface HeatPumpCardConfig {
   mixing_valve: boolean;
   secondary_pump: boolean;
   emitters: { underfloor: string[]; fan_coils: string[] };
-  /** Role → entity id. `zones` lists one valve entity per underfloor zone, in order. */
-  entities: Record<string, string | undefined> & { zones: string[] };
+  /** Role → entity id. `zones` lists one valve entity per underfloor zone, in order; `zone_temps` (optional)
+   *  one room/floor temperature per zone, same order. */
+  entities: Record<string, string | undefined> & { zones: string[]; zone_temps: string[] };
+  /** Up to 8 HA entities shown as statistics tiles on the plant-room floor (e.g. energy today, COP today). */
+  statistics: { entity: string; name?: string }[];
   rules: {
     compressor_on: ThresholdRule;
     secondary_running: ThresholdRule;
@@ -55,6 +59,21 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     );
   }
 
+  const zone_temps: string[] = Array.isArray(ent.zone_temps) ? ent.zone_temps.map(String) : [];
+  if (zone_temps.length && zone_temps.length !== underfloor.length) {
+    throw new Error(
+      `Heat Pump 3D Card: ${underfloor.length} underfloor zones but ${zone_temps.length} zone temperature entities — they must match.`,
+    );
+  }
+
+  const rawStats: unknown[] = Array.isArray(r.statistics) ? r.statistics : [];
+  if (rawStats.length > MAX_STATISTICS) {
+    throw new Error(`Heat Pump 3D Card: at most ${MAX_STATISTICS} statistics (got ${rawStats.length}).`);
+  }
+  const statistics = rawStats
+    .map((s) => (typeof s === 'string' ? { entity: s } : { entity: String(obj(s).entity ?? ''), ...(obj(s).name ? { name: String(obj(s).name) } : {}) }))
+    .filter((s) => s.entity);
+
   const rules = obj(r.rules);
   const thr = (v: unknown, entity: string, above: number): ThresholdRule => {
     const o = obj(v);
@@ -72,7 +91,8 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     mixing_valve: r.mixing_valve === true,
     secondary_pump: r.secondary_pump !== false && r.template === 'buffered',
     emitters: { underfloor, fan_coils },
-    entities: { ...ent, zones },
+    entities: { ...ent, zones, zone_temps },
+    statistics,
     rules: {
       compressor_on: thr(rules.compressor_on, 'power', 300),
       secondary_running: thr(rules.secondary_running, 'secondary_pump_power', 20),

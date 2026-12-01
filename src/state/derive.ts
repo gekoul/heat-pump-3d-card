@@ -1,6 +1,6 @@
 import type { HeatPumpCardConfig } from '../config';
 import type { HomeAssistant } from '../types';
-import { readNumber, readOnOff, readText } from './read';
+import { readNumber, readOnOff, readStat, readText } from './read';
 
 export type Mode = 'heating' | 'cooling' | 'dhw' | 'circulating' | 'idle' | 'unknown';
 
@@ -10,7 +10,8 @@ export interface PlantState {
   primaryFlow: boolean | null;
   diverter: 'dhw' | 'heating' | null;
   secondaryFlow: boolean | null;
-  zones: { name: string; open: boolean | null; heating: boolean }[];
+  zones: { name: string; open: boolean | null; heating: boolean; temp: number | null }[];
+  stats: { name: string; value: number | null; unit: string; text: string | null }[];
   temps: {
     outdoor: number | null; flow: number | null; ret: number | null;
     dhwTop: number | null; dhwBottom: number | null; bufTop: number | null; bufBottom: number | null;
@@ -113,7 +114,12 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     : primaryFlow === true && diverter !== 'dhw';
   const zones = cfg.emitters.underfloor.map((name, i) => {
     const open = readOnOff(hass, e.zones[i]);
-    return { name, open, heating: open === true && circuitMoving };
+    return { name, open, heating: open === true && circuitMoving, temp: readNumber(hass, e.zone_temps[i], 'temp_c') };
+  });
+
+  const stats = cfg.statistics.map((st) => {
+    const r = readStat(hass, st.entity);
+    return { name: st.name ?? r.name ?? st.entity, value: r.value, unit: r.unit, text: r.text };
   });
 
   // KPIs.
@@ -132,6 +138,8 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   const copEntity = readNumber(hass, e.cop, 'temp_c'); // unitless: no conversion applies
   const cop = copEntity !== null ? copEntity
     : heatKw !== null && powerKw !== null && heatKw > 0 && powerKw > 0 ? heatKw / powerKw : null;
+  reasons.cop = copEntity !== null ? 'COP sensor' : cop !== null ? 'heat ÷ power' : 'needs heat and power';
+  reasons.power = powerW === null ? 'power: no data' : `${cr.entity} sensor`;
 
-  return { mode, compressor, primaryFlow, diverter, secondaryFlow, zones, temps, kpi: { heatKw, cop, powerKw }, reasons };
+  return { mode, compressor, primaryFlow, diverter, secondaryFlow, zones, stats, temps, kpi: { heatKw, cop, powerKw }, reasons };
 }

@@ -23,12 +23,15 @@ export const PLACE = {
   dhw: { pos: [-0.55, 0, -1.75] as V3, rotY: 0 },
   buffer: { pos: [1.0, 0, -1.75] as V3, rotY: 0 },
   mixer: { pos: [1.86, 1.176, -1.75] as V3, rotY: 0 }, // level with the buffer's secondary flow tapping
-  circulator: { pos: [2.3, 0.62, -2.2] as V3, rotY: 0 },
+  circulator: { pos: [2.3, 0.62, -1.75] as V3, rotY: 0 },  // front on the mixer's axis (George's review)
   manifold: { pos: [2.75, 0.45, -2.45] as V3 },     // first port module starts here (return bar axis)
   bypassTee: [1.86, 0.45, -2.45] as V3,              // mixer bypass joins the secondary return here
   zones: { first: [2.5, 0, 0.55] as V3, pitch: 1.08 }, // UFH panel centres along +X
   returnJunction: [0.18, 0.2, -2.3] as V3,           // cylinder + buffer returns meet behind the diverter
 };
+
+/** Statistics tiles painted on the empty floor in front of the tanks (x0..x1, z0..z1), 4 columns × 2 rows. */
+export const STATS_FLOOR = { x0: -3.25, x1: 1.85, z0: -0.95, z1: 1.35, cols: 4, rows: 2 };
 
 /** Room shell extents (inside floor) and the garden outside the low left wall. */
 export const ROOM = { x0: -3.55, x1: 6.6, z0: -2.7, z1: 1.6, wallH: 2.6, lowWallH: 0.55 };

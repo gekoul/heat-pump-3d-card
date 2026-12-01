@@ -12,12 +12,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { formatTemp } from '../ui/format';
+import { formatStat, formatTemp } from '../ui/format';
 import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
 import type { PlantState } from '../state/derive';
 import type { Engine, EngineOptions } from './engine';
-import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, type V3 } from './layout-t1';
+import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, type V3 } from './layout-t1';
 import { routePipe, type Axis } from './pipes';
 import { tankHeightForLitres } from './tanks';
 import { loopColor } from './zones';
@@ -237,6 +237,46 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   slab(0.24, ROOM.lowWallH, rd, matWall, ROOM.x0 - 0.12, ROOM.lowWallH / 2, (ROOM.z0 + ROOM.z1) / 2);
   slab(0.24, 0.03, rd, matCap, ROOM.x0 - 0.12, ROOM.lowWallH + 0.015, (ROOM.z0 + ROOM.z1) / 2);
 
+  // --- statistics painted on the empty floor (only when configured) ---------------------
+  const SF = STATS_FLOOR;
+  const statsCanvas = document.createElement('canvas');
+  statsCanvas.width = 1536; statsCanvas.height = Math.round(1536 * (SF.z1 - SF.z0) / (SF.x1 - SF.x0));
+  const statsTex = new THREE.CanvasTexture(statsCanvas);
+  statsTex.colorSpace = THREE.SRGBColorSpace;
+  statsTex.anisotropy = 8;
+  const statsMat = new THREE.MeshBasicMaterial({ map: statsTex, transparent: true, toneMapped: false, depthWrite: false });
+  const statsGeo = new THREE.PlaneGeometry(SF.x1 - SF.x0, SF.z1 - SF.z0);
+  const statsPlane = new THREE.Mesh(statsGeo, statsMat);
+  statsPlane.rotation.x = -Math.PI / 2;
+  statsPlane.position.set((SF.x0 + SF.x1) / 2, 0.004, (SF.z0 + SF.z1) / 2);
+  statsPlane.visible = cfg.statistics.length > 0;
+  scene.add(statsPlane);
+  disposables.push(statsTex, statsMat, statsGeo);
+  let statsSig = '';
+  function drawStats(s: PlantState) {
+    const sig = s.stats.map((t) => `${t.name}|${t.value}|${t.unit}|${t.text}`).join(';');
+    if (!s.stats.length || sig === statsSig) return;
+    statsSig = sig;
+    const g = statsCanvas.getContext('2d')!;
+    const W = statsCanvas.width, H = statsCanvas.height, pad = 26;
+    const cw = (W - pad * (SF.cols + 1)) / SF.cols, ch = (H - pad * (SF.rows + 1)) / SF.rows;
+    g.clearRect(0, 0, W, H);
+    s.stats.slice(0, SF.cols * SF.rows).forEach((t, i) => {
+      const x = pad + (i % SF.cols) * (cw + pad), y = pad + Math.floor(i / SF.cols) * (ch + pad);
+      g.fillStyle = 'rgba(14, 19, 31, 0.78)';
+      g.strokeStyle = 'rgba(140, 170, 230, 0.22)';
+      g.lineWidth = 3;
+      g.beginPath(); g.roundRect(x, y, cw, ch, 28); g.fill(); g.stroke();
+      g.fillStyle = '#7f8aa3';
+      g.font = '600 34px system-ui, sans-serif';
+      g.fillText(t.name.toUpperCase().slice(0, 22), x + 30, y + 58);
+      g.fillStyle = t.value === null && !t.text ? '#5d6678' : '#eef3ff';
+      g.font = '300 86px system-ui, sans-serif';
+      g.fillText(formatStat(t.value, t.unit, t.text), x + 28, y + ch - 46);
+    });
+    statsTex.needsUpdate = true;
+  }
+
   // --- pipes ------------------------------------------------------------------------
   const pulseSrc = pulseTexture();
   disposables.push(pulseSrc);
@@ -406,12 +446,13 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   };
   chips.flowCollector.textContent = 'Flow collector';
   chips.returnCollector.textContent = 'Return collector';
+  // zone label: floor name + its room/floor temperature when a sensor is configured
   const zoneChips = panels.map((p, i) => {
     const b = box(p);
-    const el = chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), '');
-    el.textContent = cfg.emitters.underfloor[i];
-    return el.parentElement!;
+    const el = chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.emitters.underfloor[i]);
+    return el;
   });
+  const hasZoneTemps = cfg.entities.zone_temps.length > 0;
 
   // hydro display (canvas texture on the UV-mapped `display` plane)
   const dispCanvas = document.createElement('canvas');
@@ -463,7 +504,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     chips.bufTop.textContent = formatTemp(s.temps.bufTop);
     chips.dhwBottom.textContent = formatTemp(s.temps.dhwBottom);
     chips.bufBottom.textContent = formatTemp(s.temps.bufBottom);
-    zoneChips.forEach((el, i) => el.classList.toggle('off', !s.zones[i]?.heating));
+    zoneChips.forEach((el, i) => {
+      const z = s.zones[i];
+      el.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.heating ? 'heating' : z?.open ? 'valve open' : 'off');
+      el.parentElement!.classList.toggle('off', !z?.heating);
+    });
+    drawStats(s);
   }
 
   // --- loop ---------------------------------------------------------------------------
