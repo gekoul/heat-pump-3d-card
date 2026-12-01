@@ -20,6 +20,7 @@ import type { Engine, EngineOptions } from './engine';
 import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, type V3 } from './layout-t1';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
+import { loadModel } from './assets';
 import { loopColor } from './zones';
 
 type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
@@ -97,14 +98,16 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // --- models (loaded BEFORE any GPU resources exist, so a failed load leaks nothing) ---------
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+  // Cached across mounts (view switches don't re-fetch/re-decode); each mount gets its own deep clone.
   const load = (name: string) =>
-    loader.loadAsync(`${base}${name}.glb`).then(
+    loadModel(name, base, (url) => loader.loadAsync(url).then(
       (g) => g.scene,
       (e: unknown) => {
-        const status = (e as { target?: { status?: number } })?.target?.status;
-        throw new Error(`${name}.glb: ${status ?? (e as Error)?.message ?? 'failed to load'}`);
+        const err = e as { response?: { status?: number }; target?: { status?: number }; message?: string };
+        const status = err?.response?.status ?? err?.target?.status;
+        throw new Error(`${name}.glb: ${status ?? err?.message ?? 'failed to load'}`);
       },
-    );
+    ));
   const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
     'manifold_port', 'manifold_end', 'ufh_panel', 'expansion_vessel'];
   const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;
@@ -627,14 +630,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       controls.dispose();
       composer.dispose();
       bloom.dispose();
-      scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) {
-          m.geometry?.dispose();
-          const mats = Array.isArray(m.material) ? m.material : [m.material];
-          mats.forEach((mt) => mt?.dispose());
-        }
-      });
+      // Only what this mount created: model geometry/materials are shared with the page-wide cache
+      // (their GPU copies go with the context below).
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
       renderer.forceContextLoss();
