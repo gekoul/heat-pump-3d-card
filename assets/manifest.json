@@ -1,4 +1,80 @@
 {
+  "buffer_tank": {
+    "nodes": [
+      "buffer_tank",
+      "top_dome",
+      "body",
+      "plinth",
+      "water",
+      "shell_cut",
+      "port_top_in",
+      "port_bottom_out",
+      "port_sec_flow",
+      "port_sec_return",
+      "probe_top",
+      "probe_bottom"
+    ],
+    "portAxis": "+Y",
+    "stretch": {
+      "base": 0.1,
+      "length": 1.0,
+      "scale": [
+        "body",
+        "foam",
+        "inner_wall",
+        "shell_cut",
+        "water",
+        "coil",
+        "bands"
+      ],
+      "innerDiameter": 0.6880000000000001
+    }
+  },
+  "dhw_cylinder": {
+    "nodes": [
+      "dhw_cylinder",
+      "top_dome",
+      "body",
+      "plinth",
+      "water",
+      "coil",
+      "shell_cut",
+      "immersion_boss",
+      "port_coil_in",
+      "port_coil_out",
+      "probe_top",
+      "probe_bottom",
+      "port_cold_in",
+      "port_hot_out"
+    ],
+    "portAxis": "+Y",
+    "stretch": {
+      "base": 0.1,
+      "length": 1.0,
+      "scale": [
+        "body",
+        "foam",
+        "inner_wall",
+        "shell_cut",
+        "water",
+        "coil",
+        "bands"
+      ],
+      "innerDiameter": 0.508
+    }
+  },
+  "hydro_split": {
+    "nodes": [
+      "hydro_split",
+      "display",
+      "led_status",
+      "port_ref_liquid",
+      "port_ref_gas",
+      "port_return_in",
+      "port_flow_out"
+    ],
+    "portAxis": "+Y"
+  },
   "outdoor_split": {
     "nodes": [
       "outdoor_split",

@@ -56,6 +56,8 @@ def main():
             bake.bake_contact_shadows(root)
         export.export_glb(root, os.path.join(a.out, f"{name}.glb"), mod.REQUIRED_NODES)
         manifest[name] = {"nodes": list(mod.REQUIRED_NODES), "portAxis": "+Y"}
+        if getattr(mod, "STRETCH", None):
+            manifest[name]["stretch"] = mod.STRETCH
         if not a.no_preview:
             preview.render_turntable(root, os.path.join(a.preview, name))
         print(f"[build] {name}: {time.time() - t0:.1f}s")
