@@ -7,7 +7,7 @@
   "author": "George <gekoul@gmail.com>",
   "private": true,
   "scripts": {
-    "dev": "vite dev/",
+    "dev": "vite --port 5173 --strictPort",
     "build": "vite build",
     "test": "vitest run"
   },

@@ -9,6 +9,7 @@
     "useDefineForClassFields": false,
     "skipLibCheck": true,
     "noEmit": true,
+    "resolveJsonModule": true,
     "types": ["vitest/globals"]
   },
   "include": ["src", "tests", "dev"]

@@ -26,6 +26,14 @@ describe('scene geometry', () => {
     }
   });
 
+  it('route_drops_first_when_order_starts_with_y', () => {
+    const from = new Vector3(0, 0.5, -2), to = new Vector3(1, 0.07, 0.5);
+    const pts = routePipe(from, new Vector3(0, -1, 0), to, new Vector3(0, 0, -1), 0.08, ['y', 'x', 'z']);
+    // after the port lead the pipe reaches floor height before moving sideways
+    const firstSideways = pts.findIndex((p, i) => i > 0 && Math.abs(p.x - pts[i - 1].x) > 1e-9);
+    expect(pts[firstSideways - 1].y).toBeCloseTo(to.y, 6);
+  });
+
   it('route_leaves_and_enters_along_port_directions', () => {
     const from = new Vector3(0, 1, 0), to = new Vector3(1, 1, 0);
     const pts = routePipe(from, new Vector3(0, -1, 0), to, new Vector3(0, -1, 0), 0.08);

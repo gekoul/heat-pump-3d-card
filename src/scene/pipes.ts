@@ -8,12 +8,15 @@ export const PORT_LEAD = 0.08;
  * (toDir points out of the target port), and joins the two leads with axis-aligned legs: X, then Z, then Y.
  * Rounding of the bends (`corner`) is applied when the tube is built, not here.
  */
-export function routePipe(from: Vector3, fromDir: Vector3, to: Vector3, toDir: Vector3, _corner: number): Vector3[] {
+export type Axis = 'x' | 'y' | 'z';
+
+export function routePipe(from: Vector3, fromDir: Vector3, to: Vector3, toDir: Vector3, _corner: number,
+  order: Axis[] = ['x', 'z', 'y']): Vector3[] {
   const a = from.clone().addScaledVector(axisAligned(fromDir), PORT_LEAD);
   const b = to.clone().addScaledVector(axisAligned(toDir), PORT_LEAD);
   const pts = [from.clone(), a];
   const cur = a.clone();
-  for (const axis of ['x', 'z', 'y'] as const) {
+  for (const axis of order) {
     if (Math.abs(cur[axis] - b[axis]) > 1e-9) {
       cur[axis] = b[axis];
       pts.push(cur.clone());

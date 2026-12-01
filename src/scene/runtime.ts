@@ -1,0 +1,509 @@
+/**
+ * The three.js side of the card (loaded lazily as its own chunk).
+ * Builds template T1 from the GLB library and animates it from PlantState. Never rebuilds on state changes.
+ */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import manifestJson from '../../assets/manifest.json';
+import type { HeatPumpCardConfig } from '../config';
+import type { PlantState } from '../state/derive';
+import type { Engine, EngineOptions } from './engine';
+import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, type V3 } from './layout-t1';
+import { routePipe, type Axis } from './pipes';
+import { tankHeightForLitres } from './tanks';
+import { loopColor } from './zones';
+
+type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
+const MANIFEST = manifestJson as Manifest;
+
+const HOT = 0xff6a2b, COLD = 0x3a9dff, WARM = 0xffa04d, COOL = 0x6fb8ff, REF_GAS = 0xff8fd0, REF_LIQ = 0xb69cff;
+const PULSE_SPACING = 0.32; // metres between flow pulses
+
+/* ----------------------------------------------------------------- helpers */
+
+const v = (p: V3) => new THREE.Vector3(...p);
+
+function pulseTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 4;
+  const g = c.getContext('2d')!;
+  for (let x = 0; x < 256; x++) {
+    const k = Math.round((0.18 + 0.82 * Math.pow(Math.max(0, Math.sin((x / 256) * Math.PI * 2)), 5)) * 255);
+    g.fillStyle = `rgb(${k},${k},${k})`;
+    g.fillRect(x, 0, 1, 4);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Emissive light multiplied by the vertex colour (so pulses take the gradient's hue). */
+function tintEmissiveByVertexColor(m: THREE.MeshStandardMaterial) {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n totalEmissiveRadiance *= vColor.rgb;\n#endif',
+    );
+  };
+}
+
+function tempColor(T: number): THREE.Color {
+  const stops: [number, number[]][] = [[18, [0.18, 0.48, 1]], [30, [0.49, 0.61, 0.78]], [38, [1, 0.69, 0.4]], [50, [1, 0.29, 0.09]]];
+  if (T <= stops[0][0]) return new THREE.Color(...stops[0][1]);
+  for (let i = 1; i < stops.length; i++) {
+    if (T <= stops[i][0]) {
+      const [a, ca] = stops[i - 1], [b, cb] = stops[i], k = (T - a) / (b - a);
+      return new THREE.Color(...ca.map((x, j) => x + (cb[j] - x) * k));
+    }
+  }
+  return new THREE.Color(...stops[stops.length - 1][1]);
+}
+
+function roundedPath(pts: THREE.Vector3[], r = 0.08): THREE.CurvePath<THREE.Vector3> {
+  const path = new THREE.CurvePath<THREE.Vector3>();
+  let prev = pts[0].clone();
+  for (let i = 1; i < pts.length - 1; i++) {
+    const c = pts[i], a = c.clone().sub(prev), b = pts[i + 1].clone().sub(c);
+    const rr = Math.min(r, a.length() / 2, b.length() / 2);
+    const p1 = c.clone().sub(a.normalize().multiplyScalar(rr)), p2 = c.clone().add(b.normalize().multiplyScalar(rr));
+    if (p1.distanceTo(prev) > 1e-4) path.add(new THREE.LineCurve3(prev, p1));
+    path.add(new THREE.QuadraticBezierCurve3(p1, c.clone(), p2));
+    prev = p2;
+  }
+  path.add(new THREE.LineCurve3(prev, pts[pts.length - 1].clone()));
+  return path;
+}
+
+interface PipeRig { tex: THREE.Texture; core: THREE.MeshStandardMaterial; act: number; target: number }
+
+/* ----------------------------------------------------------------- runtime */
+
+export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, opts: EngineOptions): Promise<Engine> {
+  const base = opts.assetBase ?? (globalThis as { HP3D_ASSET_BASE?: string }).HP3D_ASSET_BASE ?? new URL(/* @vite-ignore */ './assets/', import.meta.url).href;
+  const disposables: { dispose(): void }[] = [];
+
+  // --- renderer -------------------------------------------------------------
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.85;
+  renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
+  host.appendChild(renderer.domElement);
+  const size = () => ({ w: Math.max(1, host.clientWidth), h: Math.max(1, host.clientHeight) });
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070a12);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = env;
+  // RoomEnvironment's light panels are very bright; at full strength their reflections on the clear-coated
+  // casings exceed the bloom threshold and every white unit glows.
+  scene.environmentIntensity = 0.45;
+  disposables.push(env, pmrem);
+
+  const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, 100);
+  camera.position.set(...CAMERA.pos);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(...CAMERA.target);
+  controls.enableDamping = true;
+  controls.enablePan = false;
+  controls.minDistance = 6; controls.maxDistance = 20;
+  controls.minPolarAngle = 0.45; controls.maxPolarAngle = 1.32;
+
+  scene.add(new THREE.HemisphereLight(0x9fb6ff, 0x20160f, 0.3));
+  const key = new THREE.DirectionalLight(0xfff1e0, 1.35);
+  key.position.set(6, 11, 8);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
+  Object.assign(key.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 40 });
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x7aa2ff, 0.7);
+  rim.position.set(-9, 6, -6);
+  scene.add(rim);
+
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  // Threshold above 1: only genuinely emissive things (LEDs, flowing water) bloom; lit white casings do not.
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.35, 1.25);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  // --- models -----------------------------------------------------------------
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const load = (name: string) =>
+    loader.loadAsync(`${base}${name}.glb`).then(
+      (g) => g.scene,
+      (e: unknown) => {
+        const status = (e as { target?: { status?: number } })?.target?.status;
+        throw new Error(`${name}.glb: ${status ?? (e as Error)?.message ?? 'failed to load'}`);
+      },
+    );
+  const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
+    'manifold_port', 'manifold_end', 'ufh_panel', 'expansion_vessel'];
+  const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;
+
+  const pickable: THREE.Object3D[] = [];
+  function place(name: string, pos: V3, rotY = 0, role?: string, clone = false): THREE.Object3D {
+    const src = loaded[name];
+    const obj = clone ? src.clone(true) : src;
+    obj.position.set(...pos);
+    obj.rotation.y = rotY;
+    obj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+    });
+    if (role) { obj.userData.role = role; pickable.push(obj); }
+    scene.add(obj);
+    return obj;
+  }
+  const byName = (root: THREE.Object3D, n: string) => root.getObjectByName(n)!;
+
+  const odu = place('outdoor_split', PLACE.outdoor.pos, PLACE.outdoor.rotY, 'outdoor');
+  const hydro = place('hydro_split', PLACE.hydro.pos, 0, 'hydro');
+  place('expansion_vessel', PLACE.expansion.pos);
+  const diverter = place('diverter_3way', PLACE.diverter.pos);
+  const dhw = place('dhw_cylinder', PLACE.dhw.pos, 0, 'dhw');
+  const buffer = place('buffer_tank', PLACE.buffer.pos, 0, 'buffer');
+  const mixer = place('mixing_valve', PLACE.mixer.pos);
+  const circ = place('circulator', PLACE.circulator.pos, 0, 'circulator');
+
+  // tanks: stretch the body to the configured litres
+  function stretch(obj: THREE.Object3D, name: string, litres: number) {
+    const st = MANIFEST[name].stretch!;
+    const s = tankHeightForLitres(litres, st.innerDiameter) / st.length;
+    const root = obj.children[0] ?? obj;
+    for (const c of root.children) {
+      const y = c.position.y;
+      if (st.scale.includes(c.name)) {
+        c.position.y = st.base + (y - st.base) * s;
+        c.scale.y *= s;
+      } else if (y > st.base + st.length - 1e-6) {
+        c.position.y = y + st.length * (s - 1);
+      } else if (y > st.base) {
+        c.position.y = st.base + (y - st.base) * s;
+      }
+    }
+  }
+  stretch(dhw, 'dhw_cylinder', cfg.dhw.litres);
+  stretch(buffer, 'buffer_tank', cfg.buffer.litres);
+
+  // manifold: end + one module per zone + mirrored end
+  const zoneCount = cfg.emitters.underfloor.length;
+  const mx = PLACE.manifold.pos;
+  const manifoldEnd = place('manifold_end', mx);
+  const modules: THREE.Object3D[] = [];
+  for (let i = 0; i < zoneCount; i++) modules.push(place('manifold_port', [mx[0] + i * MANIFOLD_PORT, mx[1], mx[2]], 0, undefined, i > 0));
+  const farEnd = place('manifold_end', [mx[0] + zoneCount * MANIFOLD_PORT, mx[1], mx[2]], 0, undefined, true);
+  farEnd.scale.x = -1;
+  const panels: THREE.Object3D[] = [];
+  for (let i = 0; i < zoneCount; i++) {
+    const p = PLACE.zones.first;
+    panels.push(place('ufh_panel', [p[0] + i * PLACE.zones.pitch, p[1], p[2]], 0, `zone_${i}`, i > 0));
+  }
+  scene.updateMatrixWorld(true);
+
+  // --- room shell ---------------------------------------------------------------
+  const matFloor = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.92 });
+  const matWall = new THREE.MeshStandardMaterial({ color: 0x232a39, roughness: 0.95 });
+  const matCap = new THREE.MeshStandardMaterial({ color: 0x6f7890, roughness: 0.8 });
+  const matGrass = new THREE.MeshStandardMaterial({ color: 0x1c3b30, roughness: 1 });
+  disposables.push(matFloor, matWall, matCap, matGrass);
+  const slab = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    disposables.push(g);
+    const o = new THREE.Mesh(g, m);
+    o.position.set(x, y, z);
+    o.receiveShadow = true; o.castShadow = true;
+    scene.add(o);
+  };
+  const rw = ROOM.x1 - ROOM.x0, rd = ROOM.z1 - ROOM.z0;
+  slab(rw, 0.25, rd, matFloor, (ROOM.x0 + ROOM.x1) / 2, -0.125, (ROOM.z0 + ROOM.z1) / 2);
+  slab(GARDEN.x1 - GARDEN.x0, 0.2, rd, matGrass, (GARDEN.x0 + GARDEN.x1) / 2, -0.15, (ROOM.z0 + ROOM.z1) / 2);
+  slab(rw + 0.24, ROOM.wallH, 0.22, matWall, (ROOM.x0 + ROOM.x1) / 2 - 0.12, ROOM.wallH / 2, ROOM.z0 - 0.11);
+  slab(rw + 0.24, 0.03, 0.22, matCap, (ROOM.x0 + ROOM.x1) / 2 - 0.12, ROOM.wallH + 0.015, ROOM.z0 - 0.11);
+  slab(0.24, ROOM.lowWallH, rd, matWall, ROOM.x0 - 0.12, ROOM.lowWallH / 2, (ROOM.z0 + ROOM.z1) / 2);
+  slab(0.24, 0.03, rd, matCap, ROOM.x0 - 0.12, ROOM.lowWallH + 0.015, (ROOM.z0 + ROOM.z1) / 2);
+
+  // --- pipes ------------------------------------------------------------------------
+  const pulseSrc = pulseTexture();
+  disposables.push(pulseSrc);
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x2a3550, roughness: 0.12, transparent: true, opacity: 0.38, clearcoat: 1, depthWrite: false });
+  disposables.push(glass);
+  const pipes: Record<string, PipeRig> = {};
+
+  function portOf(root: THREE.Object3D, name: string): { p: THREE.Vector3; d: THREE.Vector3 } {
+    const n = byName(root, name);
+    const p = n.getWorldPosition(new THREE.Vector3());
+    const q = n.getWorldQuaternion(new THREE.Quaternion());
+    return { p, d: new THREE.Vector3(0, 1, 0).applyQuaternion(q).normalize() };
+  }
+
+  function pipe(key: string, from: { p: THREE.Vector3; d: THREE.Vector3 }, to: { p: THREE.Vector3; d: THREE.Vector3 },
+    color: number, style: 'glass' | 'copper' = 'glass', r = 0.032, order?: Axis[]) {
+    const pts = routePipe(from.p, from.d, to.p, to.d, 0.08, order);
+    const path = roundedPath(pts, 0.08);
+    const len = path.getLength();
+    const seg = Math.max(24, Math.ceil(len * 50));
+    const tex = pulseSrc.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(len / PULSE_SPACING, 1);
+    const core = new THREE.MeshStandardMaterial({
+      color: style === 'copper' ? 0xb8733a : 0x0c0f16, metalness: style === 'copper' ? 1 : 0, roughness: style === 'copper' ? 0.3 : 0.5,
+      emissive: new THREE.Color(color), emissiveMap: tex, emissiveIntensity: 0.1,
+    });
+    const coreGeo = new THREE.TubeGeometry(path, seg, style === 'copper' ? r * 0.55 : r * 0.48, 10, false);
+    const mesh = new THREE.Mesh(coreGeo, core);
+    mesh.castShadow = true;
+    scene.add(mesh);
+    disposables.push(tex, core, coreGeo);
+    if (style === 'glass') {
+      const shGeo = new THREE.TubeGeometry(path, seg, r, 12, false);
+      const sh = new THREE.Mesh(shGeo, glass);
+      sh.renderOrder = 2;
+      scene.add(sh);
+      disposables.push(shGeo);
+    }
+    pipes[key] = { tex, core, act: 0, target: 0 };
+  }
+  const at = (p: V3, d: V3) => ({ p: v(p), d: v(d).normalize() });
+
+  pipe('ref_liquid', portOf(odu, 'port_ref_liquid'), portOf(hydro, 'port_ref_liquid'), REF_LIQ, 'copper', 0.014);
+  pipe('ref_gas', portOf(odu, 'port_ref_gas'), portOf(hydro, 'port_ref_gas'), REF_GAS, 'copper', 0.018);
+  pipe('primary_flow', portOf(hydro, 'port_flow_out'), portOf(diverter, 'port_in'), HOT);
+  pipe('to_buffer', portOf(diverter, 'port_a'), portOf(buffer, 'port_top_in'), HOT);
+  pipe('to_dhw', portOf(diverter, 'port_b'), portOf(dhw, 'port_coil_in'), HOT);
+  const J = PLACE.returnJunction;
+  pipe('dhw_return', portOf(dhw, 'port_coil_out'), at(J, [1, 0, 0]), COLD);
+  pipe('buffer_return', portOf(buffer, 'port_bottom_out'), at(J, [1, 0, 0]), COLD);
+  pipe('primary_return', at(J, [-1, 0, 0]), portOf(hydro, 'port_return_in'), COLD);
+  pipe('sec_to_mixer', portOf(buffer, 'port_sec_flow'), portOf(mixer, 'port_in'), WARM);
+  pipe('mixer_to_pump', portOf(mixer, 'port_a'), portOf(circ, 'port_in'), WARM);
+  pipe('pump_to_manifold', portOf(circ, 'port_out'), portOf(manifoldEnd, 'port_flow_in'), WARM);
+  pipe('sec_return', portOf(manifoldEnd, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
+  for (let i = 0; i < zoneCount; i++) {
+    // drop to the floor at the manifold, then run along the floor to the zone (down → across → forward)
+    pipe(`zone_${i}_flow`, portOf(modules[i], 'port_zone_flow'), portOf(panels[i], 'port_in'), HOT, 'glass', 0.02, ['y', 'x', 'z']);
+    pipe(`zone_${i}_return`, portOf(panels[i], 'port_out'), portOf(modules[i], 'port_zone_return'), COLD, 'glass', 0.02, ['z', 'x', 'y']);
+  }
+
+  // --- UFH loops: red → blue gradient while heating, pulses travel through it ------
+  const loopLen = MANIFEST['ufh_panel'].loopLength ?? 10;
+  interface LoopRig { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; tex: THREE.Texture; heating: boolean | null; act: number }
+  const loops: LoopRig[] = panels.map((panel) => {
+    const mesh = byName(panel, 'loop') as THREE.Mesh;
+    const geo = (mesh.geometry as THREE.BufferGeometry).clone();
+    mesh.geometry = geo;
+    const tex = pulseSrc.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(1 / PULSE_SPACING, 1);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
+    tintEmissiveByVertexColor(mat);
+    mesh.material = mat;
+    disposables.push(geo, mat, tex);
+    return { geo, mat, tex, heating: null, act: 0 };
+  });
+  function paintLoop(l: LoopRig, heating: boolean) {
+    const uv = l.geo.getAttribute('uv');
+    const colors = new Float32Array(uv.count * 3);
+    for (let i = 0; i < uv.count; i++) colors.set(loopColor(uv.getX(i) / loopLen, heating), i * 3);
+    l.geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    l.heating = heating;
+  }
+  loops.forEach((l) => paintLoop(l, false));
+
+  // --- tanks: water colour by temperature layers -------------------------------------
+  interface WaterRig { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; minY: number; maxY: number }
+  function waterRig(root: THREE.Object3D): WaterRig {
+    const mesh = byName(root, 'water') as THREE.Mesh;
+    const geo = (mesh.geometry as THREE.BufferGeometry).clone();
+    mesh.geometry = geo;
+    geo.computeBoundingBox();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.78, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.35, depthWrite: false });
+    tintEmissiveByVertexColor(mat);
+    mesh.material = mat;
+    mesh.renderOrder = 1;
+    disposables.push(geo, mat);
+    return { geo, mat, minY: geo.boundingBox!.min.y, maxY: geo.boundingBox!.max.y };
+  }
+  const waterDhw = waterRig(dhw), waterBuf = waterRig(buffer);
+  function paintWater(w: WaterRig, top: number | null, bottom: number | null, thermocline: number, soft = 0.2) {
+    const pos = w.geo.getAttribute('position');
+    const cTop = top === null ? new THREE.Color(0x555b66) : tempColor(top);
+    const cBot = bottom === null ? cTop.clone() : tempColor(bottom);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const t = (pos.getY(i) - w.minY) / (w.maxY - w.minY);
+      const k = THREE.MathUtils.smoothstep(t, thermocline - soft / 2, thermocline + soft / 2);
+      const c = cBot.clone().lerp(cTop, k);
+      colors.set([c.r, c.g, c.b], i * 3);
+    }
+    w.geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+
+  // --- live parts ------------------------------------------------------------------
+  const fans: THREE.Object3D[] = [];
+  odu.traverse((o) => { if (/^fan(_\d+)?$/.test(o.name)) fans.push(o); });
+  const impeller = byName(circ, 'impeller');
+  const emissiveOf = (root: THREE.Object3D, n: string) => {
+    const m = byName(root, n) as THREE.Mesh;
+    const mat = (m.material as THREE.MeshStandardMaterial).clone();
+    m.material = mat;
+    disposables.push(mat);
+    return mat;
+  };
+  const leds = {
+    odu: emissiveOf(odu, 'led_status'),
+    diverter: emissiveOf(diverter, 'led_status'),
+    pump: emissiveOf(circ, 'led_ring'),
+    zones: modules.map((m) => emissiveOf(m, 'actuator_led')),
+  };
+
+  // hydro display (canvas texture on the UV-mapped `display` plane)
+  const dispCanvas = document.createElement('canvas');
+  dispCanvas.width = 256; dispCanvas.height = 96;
+  const dispTex = new THREE.CanvasTexture(dispCanvas);
+  dispTex.colorSpace = THREE.SRGBColorSpace;
+  const dispMat = new THREE.MeshBasicMaterial({ map: dispTex, toneMapped: false });
+  (byName(hydro, 'display') as THREE.Mesh).material = dispMat;
+  disposables.push(dispTex, dispMat);
+  function drawDisplay(s: PlantState) {
+    const g = dispCanvas.getContext('2d')!;
+    g.fillStyle = '#05080e'; g.fillRect(0, 0, 256, 96);
+    g.fillStyle = '#7fe3ff'; g.font = '600 44px system-ui, sans-serif';
+    g.fillText(s.temps.flow === null ? '--.-°' : `${s.temps.flow.toFixed(1)}°`, 16, 56);
+    g.fillStyle = '#4f6a8a'; g.font = '600 18px system-ui, sans-serif';
+    g.fillText(s.mode.toUpperCase(), 16, 84);
+    dispTex.needsUpdate = true;
+  }
+
+  // --- state application (no rebuilds) --------------------------------------------------
+  let state: PlantState | null = null;
+  function apply(s: PlantState) {
+    state = s;
+    const primary = s.primaryFlow === true;
+    const toDhw = primary && s.diverter === 'dhw';
+    const toHeat = primary && s.diverter !== 'dhw';
+    const sec = s.secondaryFlow === true;
+    const on: Record<string, boolean> = {
+      ref_liquid: s.compressor === true, ref_gas: s.compressor === true,
+      primary_flow: primary, primary_return: primary,
+      to_buffer: toHeat, buffer_return: toHeat, to_dhw: toDhw, dhw_return: toDhw,
+      sec_to_mixer: sec, mixer_to_pump: sec, pump_to_manifold: sec, sec_return: sec,
+    };
+    s.zones.forEach((z, i) => { on[`zone_${i}_flow`] = z.heating; on[`zone_${i}_return`] = z.heating; });
+    for (const k in pipes) pipes[k].target = on[k] ? 1 : 0;
+    s.zones.forEach((z, i) => {
+      if (loops[i] && loops[i].heating !== z.heating) paintLoop(loops[i], z.heating);
+      if (leds.zones[i]) leds.zones[i].emissiveIntensity = z.open ? 2 : 0;
+    });
+    leds.odu.emissiveIntensity = s.compressor ? 3 : 0.2;
+    leds.diverter.emissiveIntensity = primary ? 3 : 0.2;
+    leds.pump.emissiveIntensity = sec ? 2.5 : 0.15;
+    drawDisplay(s);
+  }
+
+  // --- loop ---------------------------------------------------------------------------
+  const clock = new THREE.Clock();
+  let raf = 0, fanSpeed = 0, dhwRise = 0, visible = true, running = true;
+  function frame() {
+    raf = requestAnimationFrame(frame);
+    if (!visible) return;
+    const dt = Math.min(clock.getDelta(), 0.05);
+    for (const k in pipes) {
+      const p = pipes[k];
+      p.act += (p.target - p.act) * Math.min(1, dt * 2.5);
+      p.core.emissiveIntensity = 0.08 + 2.2 * p.act;
+      if (p.act > 0.02) p.tex.offset.x -= (dt * 0.7 / PULSE_SPACING) * p.act;
+    }
+    loops.forEach((l) => {
+      const goal = l.heating ? 1 : 0;
+      l.act += (goal - l.act) * Math.min(1, dt * 2);
+      l.mat.emissiveIntensity = 1.6 * l.act;
+      if (l.act > 0.02) l.tex.offset.x -= (dt * 0.5 / PULSE_SPACING) * l.act;
+    });
+    const s = state;
+    fanSpeed += ((s?.compressor ? 13 : 0) - fanSpeed) * Math.min(1, dt * (s?.compressor ? 1.2 : 0.5));
+    fans.forEach((f) => (f.rotation.z -= fanSpeed * dt));
+    if (s?.secondaryFlow) impeller.rotation.z -= dt * 9;
+    if (s) {
+      dhwRise = s.mode === 'dhw' ? (dhwRise + dt / 14) % 1 : 0;
+      paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, s.mode === 'dhw' ? 0.25 + 0.6 * dhwRise : 0.55);
+      paintWater(waterBuf, s.temps.bufTop, s.temps.bufBottom, 0.5);
+    }
+    controls.update();
+    composer.render();
+  }
+  function resize() {
+    const { w, h } = size();
+    renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+    bloom.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  resize();
+  const ro = new ResizeObserver(resize);
+  ro.observe(host);
+  const io = new IntersectionObserver((e) => { visible = e[0]?.isIntersecting ?? true; clock.getDelta(); });
+  io.observe(host);
+  const onVis = () => { visible = document.visibilityState === 'visible'; clock.getDelta(); };
+  document.addEventListener('visibilitychange', onVis);
+  raf = requestAnimationFrame(frame);
+
+  // --- picking ---------------------------------------------------------------------------
+  let pickCb: ((role: string) => void) | null = null;
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector2();
+  const onDown = (e: PointerEvent) => { down.set(e.clientX, e.clientY); };
+  const onUp = (e: PointerEvent) => {
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || !pickCb) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    const hit = ray.intersectObjects(pickable, true)[0];
+    let o: THREE.Object3D | null = hit?.object ?? null;
+    while (o && !o.userData.role) o = o.parent;
+    if (o) pickCb(o.userData.role);
+  };
+  renderer.domElement.addEventListener('pointerdown', onDown);
+  renderer.domElement.addEventListener('pointerup', onUp);
+
+  return {
+    apply,
+    onPick(cb) { pickCb = cb; },
+    dispose() {
+      if (!running) return;
+      running = false;
+      cancelAnimationFrame(raf);
+      ro.disconnect(); io.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+      renderer.domElement.removeEventListener('pointerdown', onDown);
+      renderer.domElement.removeEventListener('pointerup', onUp);
+      controls.dispose();
+      composer.dispose();
+      bloom.dispose();
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry?.dispose();
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          mats.forEach((mt) => mt?.dispose());
+        }
+      });
+      disposables.forEach((d) => d.dispose());
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+    },
+  };
+}
