@@ -150,7 +150,8 @@ export class HeatPump3dCard extends LitElement {
     const ROLE_ENTITY: Record<string, string | undefined> = {
       outdoor: e.outdoor_temp, dhw: e.dhw_top, buffer: e.buffer_top, hydro: e.flow_temp, circulator: e.secondary_pump_power,
     };
-    const entityId = zone ? this._config?.zones[Number(zone[1])]?.control : ROLE_ENTITY[role];
+    const z = zone ? this._config?.zones[Number(zone[1])] : undefined;
+    const entityId = zone ? z?.control ?? z?.temperature : ROLE_ENTITY[role];
     if (!entityId) return;
     this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true }));
   }

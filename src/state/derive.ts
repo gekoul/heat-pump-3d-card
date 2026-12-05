@@ -144,7 +144,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   const mixedMoving = cfg.secondary_pump
     ? secondaryFlow === true
     : primaryFlow === true && diverter !== 'dhw';
-  const zones: ZoneState[] = cfg.zones.map((z) => {
+  const zones: ZoneState[] = cfg.zones.map((z, i) => {
     const ctl = readControl(hass, z.control);
     const moving = z.circuit === 'direct' ? directFlow === true : mixedMoving;
     const valve = z.type === 'fan_coil' && z.valve ? readOnOff(hass, z.valve) : null;
@@ -154,12 +154,19 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     const temp = z.temperature
       ? (z.temperature.startsWith('climate.') ? readControl(hass, z.temperature).temp : readNumber(hass, z.temperature, 'temp_c'))
       : ctl.temp;
-    const label = flowing ? (mode === 'cooling' ? 'cooling' : 'heating')
-      : z.type === 'fan_coil' && ctl.fan !== null && ctl.fan > 0 ? 'fan only'
+    const delivering = mode === 'cooling' ? 'cooling' : 'heating';
+    // Fan coils: the label follows the fan, not the pipes. A valveless coil has water moving whenever its circuit
+    // runs, but it only heats/cools the room while its fan turns.
+    const label = z.type === 'fan_coil'
+      ? (ctl.fan !== null && ctl.fan > 0 ? (flowing ? delivering : 'fan only')
+        : ctl.demand === null || ctl.fan === null ? 'no data'
+        : ctl.demand === true ? 'calling'
+        : 'off')
+      : flowing ? delivering
       : ctl.demand === true ? 'calling'
       : ctl.demand === null ? 'no data'
       : 'off';
-    reasons[`zone:${z.name}`] = z.type === 'fan_coil' && z.valve
+    reasons[`zone:${i}`] = z.type === 'fan_coil' && z.valve
       ? `${ctl.detail}, valve ${valve === null ? 'no data' : valve ? 'open' : 'closed'}`
       : ctl.detail;
     return { name: z.name, type: z.type, circuit: z.circuit, demand: ctl.demand, flowing, fan: ctl.fan, temp, label };

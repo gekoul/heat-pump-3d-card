@@ -84,15 +84,18 @@ describe('options editor', () => {
     let c: Raw = HeatPump3dCard.getStubConfig(); for (let i = 0; i < 9; i++) c = addZone(c);
     expect(c.zones).toHaveLength(8);
   });
-  it('legacy_over_cap_is_rejected_and_add_is_noop', () => {
+  it('legacy_over_cap_drops_fan_coils_and_add_is_noop', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const legacy: Raw = {
       ...HeatPump3dCard.getStubConfig(),
       emitters: { underfloor: Array.from({ length: 8 }, (_, i) => `U${i}`), fan_coils: ['FC'] },
       entities: { zones: Array(8).fill('binary_sensor.x'), zone_temps: [] },
     };
-    expect(() => validateConfig(legacy)).toThrow(/^Heat Pump 3D Card: at most 8 zones \(got 9\)\.$/);
-    expect(zonesOf(legacy)).toHaveLength(9);
+    expect(() => validateConfig(legacy)).not.toThrow();
+    expect(validateConfig(legacy).zones).toHaveLength(8);
+    expect(zonesOf(legacy)).toHaveLength(8);
     expect(addZone(legacy)).toBe(legacy);
+    warn.mockRestore();
   });
   it('add_zone_never_duplicates_names', () => {
     let c: Raw = HeatPump3dCard.getStubConfig();
@@ -109,7 +112,8 @@ describe('options editor', () => {
     expect(zonesOf(c)).toHaveLength(2);
     expect(zonesOnCircuit(c, 'mixed')).toBe(1);
     expect(zonesOnCircuit(c, 'direct')).toBe(1);
-    expect(zoneEntityDomains('underfloor')).toEqual(['binary_sensor', 'switch', 'valve', 'climate', 'input_boolean']);
+    expect(zoneEntityDomains('underfloor')).toEqual(['binary_sensor', 'switch', 'valve', 'climate', 'input_boolean', 'sensor']);
+    expect(zoneEntityDomains('radiator')).toEqual(['binary_sensor', 'switch', 'valve', 'climate', 'input_boolean', 'sensor']);
     expect(zoneEntityDomains('fan_coil')).toEqual(['climate', 'fan', 'switch', 'binary_sensor', 'input_boolean', 'sensor']);
   });
   it('empty_string_removes_zone_field', () => {
@@ -264,6 +268,20 @@ describe('options editor', () => {
     expect(root.querySelector('[data-zone-field="name"]')).toBeNull();
     // move/remove stay separate, labelled buttons
     expect(root.querySelectorAll('.zone-head button[aria-label="Remove"]')).toHaveLength(2);
+    ed.remove();
+  });
+
+  it('zone_toggle_aria_controls_only_when_open', async () => {
+    const ed = await mountEditor(zoneCfg([{ name: 'Kitchen', type: 'radiator' }, { name: 'Lounge', type: 'fan_coil' }]));
+    await openTab(ed, 3);
+    const root = ed.shadowRoot!;
+    const toggles = () => [...root.querySelectorAll('.zone-toggle')] as HTMLElement[];
+    expect(toggles().every((t) => !t.hasAttribute('aria-controls'))).toBe(true);
+    await openZone(ed, 1);
+    expect(toggles()[0].hasAttribute('aria-controls')).toBe(false);
+    const id = toggles()[1].getAttribute('aria-controls');
+    expect(id).toBe('zone-body-1');
+    expect(root.getElementById(id!)).not.toBeNull();
     ed.remove();
   });
 

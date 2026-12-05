@@ -72,7 +72,7 @@ export const zonesOnCircuit = (c: Raw, circuit: Circuit): number =>
 export const zoneEntityDomains = (type: ZoneType): string[] =>
   type === 'fan_coil'
     ? ['climate', 'fan', 'switch', 'binary_sensor', 'input_boolean', 'sensor']
-    : ['binary_sensor', 'switch', 'valve', 'climate', 'input_boolean'];
+    : ['binary_sensor', 'switch', 'valve', 'climate', 'input_boolean', 'sensor'];
 
 /** Statistics rows: entity + optional name (max 8). */
 export function addStat(c: Raw): Raw {

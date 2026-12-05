@@ -66,14 +66,25 @@ export function legacyZones(r: Raw): ZoneConfig[] {
   const fanCoils: string[] = Array.isArray(em.fan_coils) ? em.fan_coils.map(String) : [];
   const valves: string[] = Array.isArray(ent.zones) ? ent.zones.map(String) : [];
   const temps: string[] = Array.isArray(ent.zone_temps) ? ent.zone_temps.map(String) : [];
+  // v0.1.0 allowed 8 underfloor zones plus fan coils; keep the underfloor zones and drop the fan coils that no longer
+  // fit under MAX_ZONES (more than 8 underfloor zones is still an error, raised by validateConfig).
+  const keep = Math.max(0, MAX_ZONES - underfloor.length);
   return [
     ...underfloor.map((name, i): ZoneConfig => ({
       name, type: 'underfloor', circuit: 'mixed',
       ...(valves[i] ? { control: valves[i] } : {}),
       ...(temps[i] ? { temperature: temps[i] } : {}),
     })),
-    ...fanCoils.map((name): ZoneConfig => ({ name, type: 'fan_coil', circuit: 'direct' })),
+    ...fanCoils.slice(0, keep).map((name): ZoneConfig => ({ name, type: 'fan_coil', circuit: 'direct' })),
   ];
+}
+
+/** How many legacy fan coils legacyZones() drops to stay within MAX_ZONES. */
+export function legacyFanCoilsDropped(r: Raw): number {
+  const em = obj(r.emitters);
+  const nUfh = Array.isArray(em.underfloor) ? em.underfloor.length : 0;
+  const nFc = Array.isArray(em.fan_coils) ? em.fan_coils.length : 0;
+  return Math.max(0, nFc - Math.max(0, MAX_ZONES - nUfh));
 }
 
 export function validateConfig(raw: unknown): HeatPumpCardConfig {
@@ -123,6 +134,10 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
       );
     }
     zones = legacyZones(r);
+    const dropped = legacyFanCoilsDropped(r);
+    if (dropped > 0 && zones.length <= MAX_ZONES) {
+      console.warn(`Heat Pump 3D Card: at most ${MAX_ZONES} zones — dropped ${dropped} fan coil${dropped === 1 ? '' : 's'} from the legacy emitters.fan_coils list.`);
+    }
   }
   if (zones.length > MAX_ZONES) {
     throw new Error(`Heat Pump 3D Card: at most ${MAX_ZONES} zones (got ${zones.length}).`);

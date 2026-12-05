@@ -249,7 +249,7 @@ export class HeatPump3dCardEditor extends LitElement {
     return html`<div class="zone">
       <div class="zone-head" @click=${toggle}>
         <button type="button" class="zone-toggle" id="zone-toggle-${i}" aria-expanded=${open ? 'true' : 'false'}
-          aria-controls="zone-body-${i}" @click=${stop(toggle)}>
+          aria-controls=${open ? `zone-body-${i}` : nothing} @click=${stop(toggle)}>
           <span class="icon" aria-hidden="true">${this._icon(type)}</span>
           <span class="text"><span class="name">${z.name || `Zone ${i + 1}`}</span>
             <span class="sub">${TYPE_LABELS[type]} · ${circuit} circuit</span></span>

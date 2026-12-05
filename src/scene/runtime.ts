@@ -13,6 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { formatStat, formatTemp } from '../ui/format';
+import { zoneChipActive, zoneChipText } from '../ui/zone-chip';
 import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
 import type { PlantState } from '../state/derive';
@@ -574,7 +575,6 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     const b = box(byName(t, 'floor'));   // under the tile's front edge, whatever the emitter
     return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.zones[i].name);
   });
-  const hasZoneTemps = cfg.zones.some((z) => z.temperature);
 
   // hydro display (canvas texture on the UV-mapped `display` plane)
   const dispCanvas = document.createElement('canvas');
@@ -651,8 +651,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     temp(chips.bufBottom, s.temps.bufBottom);
     zoneChips.forEach((c, i) => {
       const z = s.zones[i];
-      c.value.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.label ?? 'off');
-      c.root.classList.toggle('off', !z?.flowing);
+      c.value.textContent = zoneChipText(cfg.zones[i], z);
+      c.root.classList.toggle('off', !zoneChipActive(z));
     });
     drawStats(s);
   }

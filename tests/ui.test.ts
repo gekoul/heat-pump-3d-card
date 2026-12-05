@@ -39,6 +39,40 @@ describe('ui', () => {
     card.remove();
   });
 
+  it('pick_zone_without_control_falls_back_to_temperature', async () => {
+    const card = document.createElement('heat-pump-3d-card') as HTMLElement & { setConfig(c: unknown): void };
+    card.setConfig({
+      template: 'buffered',
+      zones: [{ name: 'Kitchen', type: 'radiator', temperature: 'sensor.kitchen_temp' }, { name: 'Hall', type: 'radiator' }],
+    });
+    document.body.appendChild(card);
+    await settle();
+    const seen: string[] = [];
+    card.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    pickCb!('zone_0');
+    pickCb!('zone_1');
+    expect(seen).toEqual(['sensor.kitchen_temp']);
+    card.remove();
+  });
+
+  it('engineer_zone_rows_keyed_by_index_show_names', async () => {
+    const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; engineer: boolean; updateComplete: Promise<unknown> };
+    hud.state = {
+      ...STATE,
+      zones: [{ ...STATE.zones[0], name: 'Room' }, { ...STATE.zones[1], name: 'Room' }],
+      reasons: { ...STATE.reasons, 'zone:0': 'reason-zero', 'zone:1': 'reason-one' },
+    };
+    hud.engineer = true;
+    document.body.appendChild(hud);
+    await hud.updateComplete;
+    const rows = [...hud.shadowRoot!.querySelectorAll('.row')].map((r) => r.textContent!.replace(/\s+/g, ' ').trim());
+    expect(rows.some((r) => r.startsWith('Room') && r.includes('reason-zero'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('Room') && r.includes('reason-one'))).toBe(true);
+    // index keys are not listed again as generic reason rows
+    expect(rows.some((r) => r.startsWith('zone:'))).toBe(false);
+    hud.remove();
+  });
+
   it('hud_shows_dash_for_null', async () => {
     const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; updateComplete: Promise<unknown> };
     hud.state = STATE;

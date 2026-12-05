@@ -43,11 +43,13 @@ export function readControl(hass: HomeAssistant, entityId: string | undefined): 
     const action = typeof e.attributes.hvac_action === 'string' ? e.attributes.hvac_action.trim().toLowerCase() : null;
     let demand: boolean | null;
     if (action !== null) {
-      demand = ['heating', 'cooling', 'fan', 'drying'].includes(action) ? true : ['idle', 'off'].includes(action) ? false : null;
+      demand = ['heating', 'preheating', 'defrosting', 'cooling', 'fan', 'drying'].includes(action) ? true
+        : ['idle', 'off'].includes(action) ? false : null;
     } else {
       demand = state === 'off' ? false : null;
     }
-    const running = action !== null && ['heating', 'cooling', 'fan'].includes(action);
+    // defrosting still calls for heat but the indoor fan holds still
+    const running = action !== null && ['heating', 'preheating', 'cooling', 'fan'].includes(action);
     const fan = running ? fanModeLevel(e.attributes.fan_mode) : 0;
     let temp = num(e.attributes.current_temperature);
     if (temp !== null && hass.config?.unit_system?.temperature === '°F') temp = ((temp - 32) * 5) / 9;
@@ -66,7 +68,12 @@ export function readControl(hass: HomeAssistant, entityId: string | undefined): 
 
   if (domain === 'sensor' || domain === 'input_number') {
     const n = num(e.state);
-    if (n === null) return { ...NONE };
+    if (n === null) {
+      // v0.1.0 read zone entities as on/off/open/closed: keep accepting those text states
+      const on = readOnOff(hass, entityId);
+      if (on === null) return { ...NONE };
+      return { demand: on, fan: on ? 2 / 3 : 0, temp: null, detail: `${domain} ${on ? 'on' : 'off'}` };
+    }
     return { demand: n > 0, fan: Math.min(1, Math.max(0, n / 100)), temp: null, detail: `sensor ${n}` };
   }
 

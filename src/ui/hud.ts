@@ -53,7 +53,7 @@ export class Hp3dHud extends LitElement {
         <div class="row"><b>cylinder bottom</b><span>${formatTemp(s.temps.dhwBottom)}</span></div>
         <div class="row"><b>buffer bottom</b><span>${formatTemp(s.temps.bufBottom)}</span></div>
         ${s.reasons.direct !== undefined ? html`<div class="row"><b>direct circuit</b><span>${s.reasons.direct}</span></div>` : nothing}
-        ${s.zones.map((z) => html`<div class="row"><b>${z.name}</b><span>${z.label} · ${s.reasons[`zone:${z.name}`] ?? ''}</span></div>`)}
+        ${s.zones.map((z, i) => html`<div class="row"><b>${z.name}</b><span>${z.label} · ${s.reasons[`zone:${i}`] ?? ''}</span></div>`)}
       </div>` : nothing}
     `;
   }
