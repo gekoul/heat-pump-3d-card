@@ -29,6 +29,9 @@ const config = {
   zones: ['Attic', 'Bedrooms', 'Ground floor', 'Living room'].map((name, i) => ({
     name, type: 'underfloor', control: ZONES[i], temperature: TEMPS[i],
   })),
+  // To try the wall emitters, swap two zones (circuit 'mixed' until the direct circuit lands), e.g.:
+  //   zones[1] = { name: 'Bedrooms', type: 'radiator', circuit: 'mixed', control: ZONES[1], temperature: TEMPS[1] }
+  //   zones[2] = { name: 'Ground floor', type: 'fan_coil', circuit: 'mixed', control: ZONES[2], temperature: TEMPS[2] }
   entities: { ...E },
   // Daily values only (George, 2026-12-01). Outside temperature stays on the outdoor unit, not on the floor.
   statistics: [

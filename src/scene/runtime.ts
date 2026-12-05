@@ -17,7 +17,7 @@ import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
 import type { PlantState } from '../state/derive';
 import type { Engine, EngineOptions } from './engine';
-import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, tileLayout, type V3 } from './layout-t1';
+import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, tileLayout, type V3 } from './layout-t1';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
@@ -25,12 +25,17 @@ import { makeChip, setChipValue, type Chip } from '../ui/chip';
 import { needsFrame } from './frame-policy';
 import { QualityGovernor, QUALITY_LEVELS, type QualityLevel } from './quality';
 import { loopColor } from './zones';
+import { fanSpin, radiatorColors } from './emitters';
 
 type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
 const MANIFEST = manifestJson as Manifest;
 
 const HOT = 0xff6a2b, COLD = 0x3a9dff, WARM = 0xffa04d, COOL = 0x6fb8ff, REF_GAS = 0xff8fd0, REF_LIQ = 0xb69cff;
 const PULSE_SPACING = 0.32; // metres between flow pulses
+/** zone_tile.glb: top of the floor patch above the room floor (zone_tile.py FLOOR_T). */
+const TILE_FLOOR_T = 0.02;
+/** ufh_panel.glb is a 1 × 1 m slab (ufh_panel.py S). */
+const UFH_SIZE = 1.0;
 
 /* ----------------------------------------------------------------- helpers */
 
@@ -91,6 +96,8 @@ function roundedPath(pts: THREE.Vector3[], r = 0.08): THREE.CurvePath<THREE.Vect
 interface PipeRig { tex: THREE.Texture; core: THREE.MeshStandardMaterial; act: number; target: number; dir: number; base: number; hot: boolean }
 /** In cooling the supply runs cold and the return comes back slightly warmer. */
 const COOL_SUPPLY = 0x3a9dff, COOL_RETURN = 0x9fe0ff;
+/** Fan coil air stream tint: warm air while heating, cool air while cooling. */
+const AIR_WARM = 0xffb27a, AIR_COOL = 0x9fdcff;
 
 /* ----------------------------------------------------------------- runtime */
 
@@ -111,8 +118,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
         throw new Error(`${name}.glb: ${status ?? err?.message ?? 'failed to load'}`);
       },
     ));
+  // Room tiles and their emitters are fetched only when a zone needs them.
+  const zoneTypes = new Set(cfg.zones.map((z) => z.type));
   const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
-    'manifold_port', 'manifold_end', 'ufh_panel', 'expansion_vessel'];
+    'manifold_port', 'manifold_end', 'expansion_vessel',
+    ...(cfg.zones.length ? ['zone_tile'] : []),
+    ...(zoneTypes.has('underfloor') ? ['ufh_panel'] : []),
+    ...(zoneTypes.has('radiator') ? ['radiator'] : []),
+    ...(zoneTypes.has('fan_coil') ? ['fan_coil'] : [])];
   const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;
 
   // Everything below creates GPU resources / DOM. If any step throws (e.g. a stale GLB missing a node),
@@ -230,9 +243,33 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   for (let i = 0; i < zoneCount; i++) modules.push(place('manifold_port', [mx[0] + i * MANIFOLD_PORT, mx[1], mx[2]], 0, undefined, i > 0));
   const farEnd = place('manifold_end', [mx[0] + zoneCount * MANIFOLD_PORT, mx[1], mx[2]], 0, undefined, true);
   farEnd.scale.x = -1;
-  const panels: THREE.Object3D[] = [];
-  const tiles = tileLayout(zoneCount);
-  for (let i = 0; i < zoneCount; i++) panels.push(place('ufh_panel', tiles[i].pos, 0, `zone_${i}`, i > 0));
+  // Room tiles: one per zone (pickable as zone_i); its emitter is parented to the tile so a click on the
+  // radiator / fan coil / loop also resolves to the zone. The first use of a model takes the loaded copy, later ones clone it.
+  const uses: Record<string, number> = {};
+  const instance = (name: string, pos: V3, role?: string) => place(name, pos, 0, role, (uses[name] = (uses[name] ?? 0) + 1) > 1);
+  const tiles: THREE.Object3D[] = [];
+  /** Each zone's emitter and the port names its pipes connect to. */
+  const emitters: { root: THREE.Object3D; flow: string; ret: string }[] = [];
+  const layout = tileLayout(zoneCount);
+  for (let i = 0; i < zoneCount; i++) {
+    const tile = instance('zone_tile', layout[i].pos, `zone_${i}`);
+    tiles.push(tile);
+    const type = cfg.zones[i].type;
+    if (type === 'underfloor') {
+      // The 1 × 1 m loop panel lies on the patch in front of the stub, scaled to leave a small margin.
+      const panel = instance('ufh_panel', [0, 0, 0]);
+      tile.add(panel);
+      const free = TILE.d - TILE.stubT;
+      panel.position.set(0, TILE_FLOOR_T, TILE.stubT / 2);
+      panel.scale.set((TILE.w - 0.1) / UFH_SIZE, 1, (free - 0.05) / UFH_SIZE);
+      emitters.push({ root: panel, flow: 'port_in', ret: 'port_out' });
+    } else {
+      // Wall units hang on the stub: their origin (back-centre) sits on `mount`.
+      const unit = instance(type, [0, 0, 0]);
+      byName(tile, 'mount').add(unit);
+      emitters.push({ root: unit, flow: 'port_flow', ret: 'port_return' });
+    }
+  }
   scene.updateMatrixWorld(true);
 
   // --- room shell ---------------------------------------------------------------
@@ -374,17 +411,28 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   pipe('pump_to_manifold', portOf(circ, 'port_out'), portOf(manifoldEnd, 'port_flow_in'), WARM);
   pipe('sec_return', portOf(manifoldEnd, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
   pipe('mixer_bypass', portOf(mixer, 'port_b'), at(PLACE.bypassTee, [0, 1, 0]), COOL, 'glass', 0.026, ['y', 'z', 'x']);
+  // Every zone runs to the mixed manifold for now (the direct circuit gets its own manifold in Task 7).
   for (let i = 0; i < zoneCount; i++) {
-    // drop to the floor at the manifold, then run along the floor to the zone (down → across → forward)
-    pipe(`zone_${i}_flow`, portOf(modules[i], 'port_zone_flow'), portOf(panels[i], 'port_in'), HOT, 'glass', 0.02, ['y', 'x', 'z']);
-    pipe(`zone_${i}_return`, portOf(panels[i], 'port_out'), portOf(modules[i], 'port_zone_return'), COLD, 'glass', 0.02, ['z', 'x', 'y']);
+    const e = emitters[i];
+    let flow = portOf(e.root, e.flow), ret = portOf(e.root, e.ret);
+    if (e.flow === 'port_flow') {
+      // Wall units' tails point at the floor, a few cm above it: their pipes come out of the stub wall behind
+      // them instead (port direction = into the wall), so no run is buried in the floor.
+      const back = new THREE.Vector3(0, 0, 1).applyQuaternion(byName(tiles[i], 'mount').getWorldQuaternion(new THREE.Quaternion())).negate();
+      flow = { p: flow.p, d: back };
+      ret = { p: ret.p, d: back.clone() };
+    }
+    // change height at the manifold, run along the corridor, then forward to the zone (and the reverse back)
+    pipe(`zone_${i}_flow`, portOf(modules[i], 'port_zone_flow'), flow, HOT, 'glass', 0.02, ['y', 'x', 'z']);
+    pipe(`zone_${i}_return`, ret, portOf(modules[i], 'port_zone_return'), COLD, 'glass', 0.02, ['z', 'x', 'y']);
   }
 
   // --- UFH loops: red → blue gradient while heating, pulses travel through it ------
   const loopLen = MANIFEST['ufh_panel'].loopLength ?? 10;
-  interface LoopRig { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; tex: THREE.Texture; heating: boolean | null; cooling: boolean; act: number }
-  const loops: LoopRig[] = panels.map((panel) => {
-    const mesh = byName(panel, 'loop') as THREE.Mesh;
+  interface LoopRig { zone: number; geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; tex: THREE.Texture; heating: boolean | null; cooling: boolean; act: number }
+  const ufhZones = cfg.zones.flatMap((z, i) => (z.type === 'underfloor' ? [i] : []));
+  const loops: LoopRig[] = ufhZones.map((zone) => {
+    const mesh = byName(emitters[zone].root, 'loop') as THREE.Mesh;
     const geo = (mesh.geometry as THREE.BufferGeometry).clone();
     mesh.geometry = geo;
     const tex = pulseSrc.clone();
@@ -394,7 +442,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     tintEmissiveByVertexColor(mat);
     mesh.material = mat;
     disposables.push(geo, mat, tex);
-    return { geo, mat, tex, heating: null, cooling: false, act: 0 };
+    return { zone, geo, mat, tex, heating: null, cooling: false, act: 0 };
   });
   function paintLoop(l: LoopRig, active: boolean, cooling = false) {
     const uv = l.geo.getAttribute('uv');
@@ -405,6 +453,80 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     l.cooling = cooling;
   }
   loops.forEach((l) => paintLoop(l, false));
+
+  // --- radiators: panel painted hot at the top → cooler at the bottom while water flows -----------
+  // Own copy of the panel geometry + one colour attribute per radiator, repainted only when flowing/cooling changes.
+  interface RadiatorRig { zone: number; colors: THREE.BufferAttribute; ys: Float32Array; minY: number; maxY: number; mat: THREE.MeshStandardMaterial; flowing: boolean | null; cooling: boolean }
+  const meshIn = (root: THREE.Object3D): THREE.Mesh => {
+    let found: THREE.Mesh | null = null;
+    root.traverse((o) => { if (!found && (o as THREE.Mesh).isMesh) found = o as THREE.Mesh; });
+    if (!found) throw new Error(`${String(root.userData.model ?? root.name)}: no mesh under "${root.name}"`);
+    return found;
+  };
+  const radiators: RadiatorRig[] = cfg.zones.flatMap((z, zone) => {
+    if (z.type !== 'radiator') return [];
+    const mesh = meshIn(byName(emitters[zone].root, 'panel'));
+    const geo = (mesh.geometry as THREE.BufferGeometry).clone();
+    mesh.geometry = geo;
+    geo.computeBoundingBox();
+    const pos = geo.getAttribute('position');
+    const ys = new Float32Array(pos.count);
+    for (let k = 0; k < pos.count; k++) ys[k] = pos.getY(k);
+    const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+    geo.setAttribute('color', colors);
+    const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+    mat.vertexColors = true;
+    mat.emissive.setHex(0xffffff);
+    mat.emissiveIntensity = 0;
+    tintEmissiveByVertexColor(mat);
+    mesh.material = mat;
+    disposables.push(geo, mat);
+    return [{ zone, colors, ys, minY: geo.boundingBox!.min.y, maxY: geo.boundingBox!.max.y, mat, flowing: null, cooling: false }];
+  });
+  function paintRadiator(r: RadiatorRig, flowing: boolean, cooling: boolean) {
+    radiatorColors(r.colors.array as Float32Array, r.ys, r.minY, r.maxY, flowing, cooling);
+    r.colors.needsUpdate = true;
+    r.mat.emissiveIntensity = flowing ? 0.35 : 0;
+    r.flowing = flowing;
+    r.cooling = cooling;
+  }
+  radiators.forEach((r) => paintRadiator(r, false, false));
+
+  // --- fan coils: fan spins with the fan level, LED on while it runs, air stream while delivering -------
+  // Air stream: a few thin translucent sheets rising from the outlet; one scrolling alpha-pulse texture, one material
+  // and one geometry shared by every fan coil (tint follows the plant mode).
+  const airCanvas = document.createElement('canvas');
+  airCanvas.width = 4; airCanvas.height = 64;
+  {
+    const g = airCanvas.getContext('2d')!;
+    for (let y = 0; y < 64; y++) {
+      const k = Math.round((0.15 + 0.85 * Math.pow(Math.max(0, Math.sin((y / 64) * Math.PI * 2)), 3)) * 255);
+      g.fillStyle = `rgb(${k},${k},${k})`;
+      g.fillRect(0, y, 4, 1);
+    }
+  }
+  const airTex = new THREE.CanvasTexture(airCanvas);
+  airTex.wrapS = airTex.wrapT = THREE.RepeatWrapping;
+  airTex.repeat.set(1, 2);
+  const AIR_L = 0.38;
+  const airGeo = new THREE.PlaneGeometry(1, AIR_L, 1, 4);
+  airGeo.rotateX(Math.PI / 2);          // plane spans the outlet's X (width) and local +Z (up, out of the outlet)
+  airGeo.translate(0, 0, AIR_L / 2);   // starts at the outlet
+  {
+    // fade out as the air rises (RGBA vertex colours: alpha 1 at the outlet → 0 at the top)
+    const pos = airGeo.getAttribute('position');
+    const rgba = new Float32Array(pos.count * 4);
+    for (let k = 0; k < pos.count; k++) rgba.set([1, 1, 1, 1 - pos.getZ(k) / AIR_L], k * 4);
+    airGeo.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
+  }
+  const airMat = new THREE.MeshBasicMaterial({
+    color: AIR_WARM, alphaMap: airTex, vertexColors: true, transparent: true, opacity: 0.32,
+    depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+  });
+  disposables.push(airTex, airGeo, airMat);
+  interface FanCoilRig { zone: number; fan: THREE.Object3D; led: THREE.MeshStandardMaterial; air: THREE.Group }
+  // led materials are cloned per unit by emissiveOf (declared with the live parts below)
+  const fanCoilZones = cfg.zones.flatMap((z, i) => (z.type === 'fan_coil' ? [i] : []));
 
   // --- tanks: water colour by temperature layers -------------------------------------
   // One colour attribute per tank, created once and updated in place (no per-frame allocation on wall tablets);
@@ -458,6 +580,23 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     pump: emissiveOf(circ, 'led_ring'),
     zones: modules.map((m) => emissiveOf(m, 'actuator_led')),
   };
+  /** Sheets of the air stream: offset across the discharge (outlet -Y = towards the room) and leaning forward. */
+  const AIR_SHEETS: [number, number, number][] = [[-0.045, 0.12, 0.70], [-0.015, 0.2, 0.62], [0.015, 0.28, 0.66], [0.045, 0.36, 0.56]];
+  const fanCoils: FanCoilRig[] = fanCoilZones.map((zone) => {
+    const root = emitters[zone].root;
+    const air = new THREE.Group();
+    for (const [dy, lean, w] of AIR_SHEETS) {
+      const m = new THREE.Mesh(airGeo, airMat);
+      m.position.y = dy;
+      m.rotation.x = lean;
+      m.scale.x = w;
+      m.renderOrder = 3;
+      air.add(m);
+    }
+    air.visible = false;
+    byName(root, 'outlet').add(air);
+    return { zone, fan: byName(root, 'fan'), led: emissiveOf(root, 'led_status'), air };
+  });
 
   // --- 3D-anchored labels (styled by the card: .chip, .hot, .cold, .off, .engonly) -------------
   const labelRenderer = new CSS2DRenderer();
@@ -492,8 +631,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   chips.flowCollector.value.textContent = 'Flow collector';
   chips.returnCollector.value.textContent = 'Return collector';
   // zone label: floor name + its room/floor temperature when a sensor is configured
-  const zoneChips = panels.map((p, i) => {
-    const b = box(p);
+  const zoneChips = tiles.map((t, i) => {
+    const b = box(byName(t, 'floor'));   // under the tile's front edge, whatever the emitter
     return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.zones[i].name);
   });
   const hasZoneTemps = cfg.zones.some((z) => z.temperature);
@@ -544,8 +683,22 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       p.target = on[k] ? 1 : 0;
       if (!k.startsWith('ref_')) p.core.emissive.setHex(cooling ? (p.hot ? COOL_SUPPLY : COOL_RETURN) : p.base);
     }
+    for (const l of loops) {
+      const z = s.zones[l.zone];
+      if (z && (l.heating !== z.flowing || l.cooling !== cooling)) paintLoop(l, z.flowing, cooling);
+    }
+    for (const r of radiators) {
+      const z = s.zones[r.zone];
+      if (z && (r.flowing !== z.flowing || r.cooling !== cooling)) paintRadiator(r, z.flowing, cooling);
+    }
+    for (const f of fanCoils) {
+      const z = s.zones[f.zone];
+      const running = (z?.fan ?? 0) > 0;
+      f.led.emissiveIntensity = running ? 2.5 : 0;
+      f.air.visible = running && z!.flowing;   // fan-only mode moves room air but delivers no heat/cooling
+    }
+    airMat.color.setHex(cooling ? AIR_COOL : AIR_WARM);
     s.zones.forEach((z, i) => {
-      if (loops[i] && (loops[i].heating !== z.flowing || loops[i].cooling !== cooling)) paintLoop(loops[i], z.flowing, cooling);
       if (leds.zones[i]) leds.zones[i].emissiveIntensity = z.demand ? 2 : 0;
     });
     leds.odu.emissiveIntensity = s.compressor ? 3 : 0.2;
@@ -597,6 +750,15 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       if (Math.abs(goal - l.act) > 0.005) anyFlow = true;
     }
     const s = state;
+    let fansSpinning = false, delivering = false;
+    if (s) {
+      for (const f of fanCoils) {
+        const a = fanSpin(s.zones[f.zone]?.fan ?? null, dt);
+        if (a > 0) { f.fan.rotation.z -= a; fansSpinning = true; }
+        if (f.air.visible) delivering = true;
+      }
+    }
+    if (delivering) airTex.offset.y -= dt * 0.9;
     fanSpeed += ((s?.compressor ? 13 : 0) - fanSpeed) * Math.min(1, dt * (s?.compressor ? 1.2 : 0.5));
     for (const f of fans) f.rotation.z -= fanSpeed * dt;
     if (s?.secondaryFlow) impeller.rotation.z -= dt * 9;
@@ -609,7 +771,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       paintWater(waterBuf, s.temps.bufTop, s.temps.bufBottom, 0.5);
     }
     const controlsMoving = controls.update();
-    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, dhwRising, dirty })) return;
+    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, dhwRising, fansSpinning, dirty })) return;
     dirty = false;
     composer.render();
     labelRenderer.render(scene, camera);
