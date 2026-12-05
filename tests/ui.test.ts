@@ -16,7 +16,7 @@ const STATE: PlantState = {
   mode: 'heating', compressor: true, primaryFlow: true, diverter: 'heating', secondaryFlow: true, directFlow: null,
   zones: [{ name: 'Attic', type: 'underfloor', circuit: 'mixed', demand: false, flowing: false, fan: null, temp: null, label: 'off' }, { name: 'Bedrooms', type: 'underfloor', circuit: 'mixed', demand: true, flowing: true, fan: null, temp: 21, label: 'heating' }],
   stats: [],
-  temps: { outdoor: 6.2, flow: 34.1, ret: 30.6, dhwTop: null, dhwBottom: 39, bufTop: 33.4, bufBottom: 29.8 },
+  temps: { outdoor: 6.2, flow: 34.1, ret: 30.6, dhwTop: null, dhwBottom: 39, bufTop: 33.4, bufBottom: 29.8, direct: null },
   kpi: { heatKw: 5.3, cop: null, powerKw: 1.62 },
   reasons: { compressor: 'power 1620 W > 300 W', mode: 'duty = Heating' },
 };

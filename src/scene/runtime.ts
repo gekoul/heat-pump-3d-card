@@ -17,7 +17,8 @@ import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
 import type { PlantState } from '../state/derive';
 import type { Engine, EngineOptions } from './engine';
-import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, tileLayout, type V3 } from './layout-t1';
+import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, circuitsInUse, tileLayout, type V3 } from './layout-t1';
+import { PIPE_R_ZONE, assignPorts, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLanes, zoneRoute } from './circuits';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
@@ -107,7 +108,11 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     ));
   // Room tiles and their emitters are fetched only when a zone needs them.
   const typesUsed = new Set(cfg.zones.map((z) => z.type));
-  const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
+  // Each circuit (mixer + Wilo + manifold, or direct pump + manifold) is drawn only when a zone uses it.
+  const inUse = circuitsInUse(cfg.zones);
+  const ports = assignPorts(cfg.zones);
+  const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'circulator',
+    ...(inUse.mixed ? ['mixing_valve'] : []),
     'manifold_port', 'manifold_end', 'expansion_vessel',
     ...(cfg.zones.length ? ['zone_tile'] : []),
     ...(typesUsed.has('underfloor') ? ['ufh_panel'] : []),
@@ -192,6 +197,9 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     return obj;
   }
   const byName = (root: THREE.Object3D, n: string) => requireNode(root, n, String(root.userData.model ?? (root.name || 'model')));
+  // The first use of a model takes the loaded copy, later ones clone it.
+  const uses: Record<string, number> = {};
+  const instance = (name: string, pos: V3, role?: string) => place(name, pos, 0, role, (uses[name] = (uses[name] ?? 0) + 1) > 1);
 
   const odu = place('outdoor_split', PLACE.outdoor.pos, PLACE.outdoor.rotY, 'outdoor');
   const hydro = place('hydro_split', PLACE.hydro.pos, 0, 'hydro');
@@ -199,8 +207,9 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const diverter = place('diverter_3way', PLACE.diverter.pos);
   const dhw = place('dhw_cylinder', PLACE.dhw.pos, 0, 'dhw');
   const buffer = place('buffer_tank', PLACE.buffer.pos, 0, 'buffer');
-  const mixer = place('mixing_valve', PLACE.mixer.pos);
-  const circ = place('circulator', PLACE.circulator.pos, 0, 'circulator');
+  const mixer = inUse.mixed ? place('mixing_valve', PLACE.mixer.pos) : null;
+  const circ = inUse.mixed ? instance('circulator', PLACE.circulator.pos, 'circulator') : null;
+  const directPump = inUse.direct ? instance('circulator', PLACE.direct.pump) : null;
 
   // tanks: stretch the body to the configured litres
   function stretch(obj: THREE.Object3D, name: string, litres: number) {
@@ -222,18 +231,20 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   stretch(dhw, 'dhw_cylinder', cfg.dhw.litres);
   stretch(buffer, 'buffer_tank', cfg.buffer.litres);
 
-  // manifold: end + one module per zone + mirrored end
+  // manifolds: end + one module per zone of that circuit (ports in zone order) + mirrored end
   const zoneCount = cfg.zones.length;
-  const mx = PLACE.manifold.pos;
-  const manifoldEnd = place('manifold_end', mx);
-  const modules: THREE.Object3D[] = [];
-  for (let i = 0; i < zoneCount; i++) modules.push(place('manifold_port', [mx[0] + i * MANIFOLD_PORT, mx[1], mx[2]], 0, undefined, i > 0));
-  const farEnd = place('manifold_end', [mx[0] + zoneCount * MANIFOLD_PORT, mx[1], mx[2]], 0, undefined, true);
-  farEnd.scale.x = -1;
+  function manifold(o: V3, n: number) {
+    const end = instance('manifold_end', o);
+    const mods = Array.from({ length: n }, (_, i) => instance('manifold_port', [o[0] + i * MANIFOLD_PORT, o[1], o[2]]));
+    instance('manifold_end', [o[0] + n * MANIFOLD_PORT, o[1], o[2]]).scale.x = -1;
+    return { end, mods, n };
+  }
+  const mixedM = inUse.mixed ? manifold(PLACE.manifold.pos, ports.mixed.length) : null;
+  const directM = inUse.direct ? manifold(PLACE.direct.manifold, ports.direct.length) : null;
+  /** The manifold module each zone's pipes connect to. */
+  const zoneModule = cfg.zones.map((z, i) => (z.circuit === 'mixed' ? mixedM! : directM!).mods[ports.port[i]]);
   // Room tiles: one per zone (pickable as zone_i); its emitter is parented to the tile so a click on the
-  // radiator / fan coil / loop also resolves to the zone. The first use of a model takes the loaded copy, later ones clone it.
-  const uses: Record<string, number> = {};
-  const instance = (name: string, pos: V3, role?: string) => place(name, pos, 0, role, (uses[name] = (uses[name] ?? 0) + 1) > 1);
+  // radiator / fan coil / loop also resolves to the zone.
   const tiles: THREE.Object3D[] = [];
   /** Each zone's emitter and the port names its pipes connect to. */
   const emitters: { root: THREE.Object3D; flow: string; ret: string }[] = [];
@@ -352,7 +363,10 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   function pipe(key: string, from: { p: THREE.Vector3; d: THREE.Vector3 }, to: { p: THREE.Vector3; d: THREE.Vector3 },
     color: number, style: 'glass' | 'copper' = 'glass', r = 0.032, order?: Axis[], reverse = false) {
-    const pts = routePipe(from.p, from.d, to.p, to.d, 0.08, order);
+    tube(key, routePipe(from.p, from.d, to.p, to.d, 0.08, order), color, style, r, reverse);
+  }
+  /** A pipe along explicit waypoints (water runs from the first point to the last unless `reverse`). */
+  function tube(key: string, pts: THREE.Vector3[], color: number, style: 'glass' | 'copper' = 'glass', r = 0.032, reverse = false) {
     const path = roundedPath(pts, 0.08);
     const len = path.getLength();
     const seg = Math.max(24, Math.ceil(len * 50));
@@ -393,12 +407,24 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // expansion vessel: scenery drop pipe into the primary return (never shows flow)
   pipe('expansion', portOf(loaded['expansion_vessel'], 'port_in'), at(PLACE.expansionTee, [0, 1, 0]), COLD, 'glass', 0.02, ['y', 'z', 'x']);
   // secondary: buffer flow → mixer inlet; return bypass → mixer 2nd inlet; mixed water → Wilo (bottom in, top out) → manifold
-  pipe('sec_to_mixer', portOf(buffer, 'port_sec_flow'), portOf(mixer, 'port_in'), WARM);
-  pipe('mixer_to_pump', portOf(mixer, 'port_a'), portOf(circ, 'port_in'), WARM, 'glass', 0.032, ['y', 'x', 'z']);
-  pipe('pump_to_manifold', portOf(circ, 'port_out'), portOf(manifoldEnd, 'port_flow_in'), WARM);
-  pipe('sec_return', portOf(manifoldEnd, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
-  pipe('mixer_bypass', portOf(mixer, 'port_b'), at(PLACE.bypassTee, [0, 1, 0]), COOL, 'glass', 0.026, ['y', 'z', 'x']);
-  // Every zone runs to the mixed manifold for now (the direct circuit gets its own manifold in Task 7).
+  if (mixer && circ && mixedM) {
+    pipe('sec_to_mixer', portOf(buffer, 'port_sec_flow'), portOf(mixer, 'port_in'), WARM);
+    pipe('mixer_to_pump', portOf(mixer, 'port_a'), portOf(circ, 'port_in'), WARM, 'glass', 0.032, ['y', 'x', 'z']);
+    pipe('pump_to_manifold', portOf(circ, 'port_out'), portOf(mixedM.end, 'port_flow_in'), WARM);
+    pipe('sec_return', portOf(mixedM.end, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
+    pipe('mixer_bypass', portOf(mixer, 'port_b'), at(PLACE.bypassTee, [0, 1, 0]), COOL, 'glass', 0.026, ['y', 'z', 'x']);
+  }
+  // direct (unmixed) circuit: tee off the secondary flow (or the buffer itself) → its own pump → its own manifold;
+  // the return tees into the secondary return behind the mixed manifold (or goes straight back to the buffer).
+  if (directPump && directM) {
+    tube('direct_flow', directFlowRoute(portOf(buffer, 'port_sec_flow').p, inUse.mixed, portOf(directPump, 'port_in').p), WARM);
+    pipe('direct_pump_to_manifold', portOf(directPump, 'port_out'), portOf(directM.end, 'port_flow_in'), WARM);
+    if (inUse.mixed) tube('direct_return', directReturnRoute(portOf(directM.end, 'port_return_out').p), COOL);
+    else pipe('direct_return', portOf(directM.end, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
+  }
+  // Zone pipes: each in a lane of its own along the corridor, then forward on the floor to its tile
+  // (front-row tiles are reached between two back-row tiles). See circuits.ts.
+  const lanes = zoneLanes(zoneCount);
   for (let i = 0; i < zoneCount; i++) {
     const e = emitters[i];
     let flow = portOf(e.root, e.flow), ret = portOf(e.root, e.ret);
@@ -409,9 +435,10 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       flow = { p: flow.p, d: back };
       ret = { p: ret.p, d: back.clone() };
     }
-    // change height at the manifold, run along the corridor, then forward to the zone (and the reverse back)
-    pipe(`zone_${i}_flow`, portOf(modules[i], 'port_zone_flow'), flow, HOT, 'glass', 0.02, ['y', 'x', 'z']);
-    pipe(`zone_${i}_return`, ret, portOf(modules[i], 'port_zone_return'), COLD, 'glass', 0.02, ['z', 'x', 'y']);
+    const m = zoneModule[i], tile = layout[i];
+    tube(`zone_${i}_flow`, zoneRoute(portOf(m, 'port_zone_flow'), flow, { lane: lanes[2 * i], tile, kind: 'flow' }), HOT, 'glass', PIPE_R_ZONE);
+    tube(`zone_${i}_return`, zoneRoute(portOf(m, 'port_zone_return'), ret, { lane: lanes[2 * i + 1], tile, kind: 'return' }).reverse(),
+      COLD, 'glass', PIPE_R_ZONE);
   }
 
   // --- UFH loops: red → blue gradient while heating, pulses travel through it ------
@@ -479,7 +506,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // --- live parts ------------------------------------------------------------------
   const fans: THREE.Object3D[] = [];
   odu.traverse((o) => { if (/^fan(_\d+)?$/.test(o.name)) fans.push(o); });
-  const impeller = byName(circ, 'impeller');
+  const impeller = circ ? byName(circ, 'impeller') : null;
+  const directImpeller = directPump ? byName(directPump, 'impeller') : null;
   const emissiveOf = (root: THREE.Object3D, n: string) => {
     const m = byName(root, n) as THREE.Mesh;
     const mat = (m.material as THREE.MeshStandardMaterial).clone();
@@ -490,8 +518,9 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const leds = {
     odu: emissiveOf(odu, 'led_status'),
     diverter: emissiveOf(diverter, 'led_status'),
-    pump: emissiveOf(circ, 'led_ring'),
-    zones: modules.map((m) => emissiveOf(m, 'actuator_led')),
+    pump: circ ? emissiveOf(circ, 'led_ring') : null,
+    directPump: directPump ? emissiveOf(directPump, 'led_ring') : null,
+    zones: zoneModule.map((m) => emissiveOf(m, 'actuator_led')),
   };
   const emitterRoots = emitters.map((e) => e.root);
   const zoneTypes = cfg.zones.map((z) => z.type);
@@ -519,16 +548,19 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     // Flow sits on the hot run from the hydro unit towards the diverter, Return on the low return run along the wall.
     flow: chip(new THREE.Vector3(wp(hydro, 'port_flow_out').x + 0.75, wp(hydro, 'port_flow_out').y - 0.02, -2.25), 'Flow', 'hot'),
     ret: chip(new THREE.Vector3(wp(hydro, 'port_return_in').x + 0.95, PLACE.returnJunction[1] + 0.16, -2.2), 'Return', 'cold'),
-    // collector labels at the far end of the manifold, level with their bars
-    flowCollector: chip(wp(manifoldEnd, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot'),
-    returnCollector: chip(wp(manifoldEnd, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(zoneCount * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold'),
+    // collector labels at the far end of the mixed manifold, level with their bars
+    flowCollector: mixedM && chip(wp(mixedM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(mixedM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot'),
+    returnCollector: mixedM && chip(wp(mixedM.end, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(mixedM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold'),
+    // direct circuit: its flow temperature (when configured) at the far end of its manifold
+    directFlow: directM && chip(wp(directM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(directM.n * MANIFOLD_PORT + 0.55, 0, 0)), 'Direct flow', 'hot'),
     dhwTop: chip(wp(dhw, 'probe_top', 0, 0.25), 'Hot water', 'hot'),
     bufTop: chip(wp(buffer, 'probe_top', 0, 0.25), 'Buffer', 'hot'),
     dhwBottom: chip(wp(dhw, 'probe_bottom', 0, 0.25), 'Cylinder bottom', 'cold engonly'),
     bufBottom: chip(wp(buffer, 'probe_bottom', 0, 0.25), 'Buffer bottom', 'cold engonly'),
   };
-  chips.flowCollector.value.textContent = 'Flow collector';
-  chips.returnCollector.value.textContent = 'Return collector';
+  if (chips.flowCollector) chips.flowCollector.value.textContent = 'Flow collector';
+  if (chips.returnCollector) chips.returnCollector.value.textContent = 'Return collector';
+  const hasDirectTemp = !!cfg.circuits.direct.flow_temp;
   // zone label: floor name + its room/floor temperature when a sensor is configured
   const zoneChips = tiles.map((t, i) => {
     const b = box(byName(t, 'floor'));   // under the tile's front edge, whatever the emitter
@@ -567,12 +599,11 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     const primary = s.primaryFlow === true;
     const toDhw = primary && s.diverter === 'dhw';
     const toHeat = primary && s.diverter !== 'dhw';
-    const sec = s.secondaryFlow === true;
     const on: Record<string, boolean> = {
+      ...circuitFlowOn(s),
       ref_liquid: s.compressor === true, ref_gas: s.compressor === true,
       primary_flow: primary, primary_return: primary,
       to_buffer: toHeat, buffer_return: toHeat, to_dhw: toDhw, dhw_return: toDhw,
-      sec_to_mixer: sec, mixer_to_pump: sec, pump_to_manifold: sec, sec_return: sec, mixer_bypass: sec,
       expansion: false,
     };
     s.zones.forEach((z, i) => { on[`zone_${i}_flow`] = z.flowing; on[`zone_${i}_return`] = z.flowing; });
@@ -593,7 +624,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     });
     leds.odu.emissiveIntensity = s.compressor ? 3 : 0.2;
     leds.diverter.emissiveIntensity = primary ? 3 : 0.2;
-    leds.pump.emissiveIntensity = sec ? 2.5 : 0.15;
+    if (leds.pump) leds.pump.emissiveIntensity = s.secondaryFlow === true ? 2.5 : 0.15;
+    if (leds.directPump) leds.directPump.emissiveIntensity = s.directFlow === true ? 2.5 : 0.15;
+    if (chips.directFlow) {
+      // never guessed: no pump reading (or no pump configured) = "no data"
+      chips.directFlow.value.textContent = s.directFlow === null ? 'no data'
+        : hasDirectTemp ? formatTemp(s.temps.direct) : s.directFlow ? 'running' : 'off';
+      chips.directFlow.root.classList.toggle('off', s.directFlow !== true);
+    }
     drawDisplay(s);
     const temp = (c: Chip, v: number | null) => setChipValue(c, v, formatTemp(v));
     temp(chips.outdoor, s.temps.outdoor);
@@ -643,7 +681,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     const fansSpinning = s ? fanCoils.tick(s.zones, dt) : false;
     fanSpeed += ((s?.compressor ? 13 : 0) - fanSpeed) * Math.min(1, dt * (s?.compressor ? 1.2 : 0.5));
     for (const f of fans) f.rotation.z -= fanSpeed * dt;
-    if (s?.secondaryFlow) impeller.rotation.z -= dt * 9;
+    if (impeller && s?.secondaryFlow) impeller.rotation.z -= dt * 9;
+    if (directImpeller && s?.directFlow) directImpeller.rotation.z -= dt * 9;
     const dhwRising = s?.mode === 'dhw';
     if (s) {
       // quantised to 1 % so the colour buffer is re-uploaded only when the layer visibly moves

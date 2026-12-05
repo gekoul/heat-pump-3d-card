@@ -28,6 +28,8 @@ export interface PlantState {
   temps: {
     outdoor: number | null; flow: number | null; ret: number | null;
     dhwTop: number | null; dhwBottom: number | null; bufTop: number | null; bufBottom: number | null;
+    /** Direct circuit flow temperature (`circuits.direct.flow_temp`). */
+    direct: number | null;
   };
   kpi: { heatKw: number | null; cop: number | null; powerKw: number | null };
   reasons: Record<string, string>;
@@ -60,6 +62,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     dhwBottom: readNumber(hass, e.dhw_bottom, 'temp_c'),
     bufTop: readNumber(hass, e.buffer_top, 'temp_c'),
     bufBottom: readNumber(hass, e.buffer_bottom, 'temp_c'),
+    direct: readNumber(hass, cfg.circuits.direct.flow_temp, 'temp_c'),
   };
 
   // Compressor: threshold on power.

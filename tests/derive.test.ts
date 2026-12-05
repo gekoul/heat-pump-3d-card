@@ -199,6 +199,15 @@ describe('deriveState', () => {
       expect(s.zones[0].flowing).toBe(false);
       expect(s.reasons.direct).toContain('no data');
     });
+    it('direct_flow_temperature', () => {
+      const c = validateConfig({
+        template: 'buffered', secondary_pump: true, entities: E,
+        zones: [{ name: 'K', type: 'radiator', control: 'climate.k' }],
+        circuits: { direct: { pump: P, flow_temp: 'sensor.direct_flow' } },
+      });
+      expect(deriveState(c, mk([heatingClimate, st(P, '35', W), st('sensor.direct_flow', '52.4', { unit_of_measurement: '°C' })])).temps.direct).toBe(52.4);
+      expect(deriveState(dcfg({ control: 'climate.k' }), mk([heatingClimate])).temps.direct).toBeNull();
+    });
     it('direct_pump_on_off_entity', () => {
       const s = deriveState(dcfg({ control: 'climate.k' }, 'switch.p'), mk([heatingClimate, st('switch.p', 'on')]));
       expect(s.directFlow).toBe(true);

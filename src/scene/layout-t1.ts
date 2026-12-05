@@ -29,12 +29,14 @@ export const PLACE = {
   circulator: { pos: [2.3, 0.62, -1.75] as V3, rotY: 0 },  // front on the mixer's axis (George's review)
   manifold: { pos: [2.75, 0.45, -2.45] as V3 },     // first port module starts here (return bar axis)
   bypassTee: [1.86, 0.45, -2.45] as V3,              // mixer bypass joins the secondary return here
-  // Direct (unmixed) circuit: placeholder positions in the pipe corridor behind the tile rows (clear of tiles + stubs); Task 7 may tune.
+  // Direct (unmixed) circuit, in the pipe corridor behind the tile rows (clear of tiles + stubs):
+  // tee on the buffer → mixer secondary flow (X here; height/depth follow the buffer tapping), pump just right of the
+  // mixed manifold (≤ 7 ports when a direct zone exists), its own manifold after it, return tee on the secondary return.
   direct: {
-    tee: [3.9, 0.9, -2.3] as V3,
-    pump: [4.1, 0.62, -2.3] as V3,
-    manifold: [4.6, 0.45, -2.45] as V3,
-    returnTee: [4.3, 0.45, -2.45] as V3,
+    tee: [1.62, 1.176, -1.75] as V3,
+    pump: [3.8, 0.62, -2.3] as V3,
+    manifold: [4.15, 0.45, -2.45] as V3,
+    returnTee: [2.2, 0.45, -2.45] as V3,
   },
   returnJunction: [0.18, 0.2, -2.3] as V3,           // cylinder + buffer returns meet behind the diverter
 };
@@ -43,7 +45,7 @@ export const PLACE = {
 export const TILE = { w: 1.1, d: 1.0, stubH: 0.6, stubT: 0.05 };
 
 const TILE_X0 = 2.5;          // centre of the first tile in a row (left edge clear of STATS_FLOOR.x1)
-const TILE_PITCH_X = 1.15;    // >= TILE.w so tiles never overlap
+export const TILE_PITCH = 1.15;  // >= TILE.w so tiles never overlap
 const TILE_Z = [-1.5, -0.2];  // row 0 (back, behind it the pipe corridor), row 1 (front)
 
 /** Floor centres of the zone tiles in the user's order: up to 4 per row, back row first, left to right. */
@@ -51,7 +53,7 @@ export function tileLayout(n: number): { pos: V3; row: 0 | 1 }[] {
   const out: { pos: V3; row: 0 | 1 }[] = [];
   for (let i = 0; i < Math.min(n, 8); i++) {
     const row = (i < 4 ? 0 : 1) as 0 | 1;
-    out.push({ pos: [TILE_X0 + (i % 4) * TILE_PITCH_X, 0, TILE_Z[row]], row });
+    out.push({ pos: [TILE_X0 + (i % 4) * TILE_PITCH, 0, TILE_Z[row]], row });
   }
   return out;
 }
