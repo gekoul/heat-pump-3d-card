@@ -91,6 +91,20 @@
     ],
     "portAxis": "+Y"
   },
+  "fan_coil": {
+    "nodes": [
+      "fan_coil",
+      "casing",
+      "grille",
+      "fan",
+      "led_status",
+      "outlet",
+      "port_flow",
+      "port_return"
+    ],
+    "portAxis": "+Y",
+    "fanAxis": "z"
+  },
   "hydro_split": {
     "nodes": [
       "hydro_split",
@@ -144,6 +158,15 @@
     ],
     "portAxis": "+Y"
   },
+  "radiator": {
+    "nodes": [
+      "radiator",
+      "panel",
+      "port_flow",
+      "port_return"
+    ],
+    "portAxis": "+Y"
+  },
   "ufh_panel": {
     "nodes": [
       "ufh_panel",
@@ -154,5 +177,14 @@
     ],
     "portAxis": "+Y",
     "loopLength": 7.0925
+  },
+  "zone_tile": {
+    "nodes": [
+      "zone_tile",
+      "floor",
+      "stub",
+      "mount"
+    ],
+    "portAxis": "+Y"
   }
 }

@@ -39,6 +39,13 @@ describe('3D assets', () => {
     }
   });
 
+  it('emitter models present', () => {
+    const m = JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
+    expect(m.zone_tile.nodes).toEqual(['zone_tile', 'floor', 'stub', 'mount']);
+    expect(m.radiator.nodes).toEqual(['radiator', 'panel', 'port_flow', 'port_return']);
+    expect(m.fan_coil.nodes).toEqual(['fan_coil', 'casing', 'grille', 'fan', 'led_status', 'outlet', 'port_flow', 'port_return']);
+  });
+
   it('total asset size is within the 5 MB budget', () => {
     const total = readdirSync(ASSETS).reduce((sum, f) => sum + statSync(join(ASSETS, f)).size, 0);
     expect(total).toBeLessThanOrEqual(BUDGET_BYTES);
