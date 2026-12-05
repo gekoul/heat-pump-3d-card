@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css } from 'lit';
 import type { HomeAssistant } from '../types';
 import { MAX_STATISTICS, MAX_ZONES } from '../config';
 import {
@@ -63,6 +63,30 @@ export class HeatPump3dCardEditor extends LitElement {
       .computeLabel=${(s: { label: string }) => s.label} @value-changed=${onChange}></ha-form>`;
   }
 
+  /** Plain-input fallback for one TAB_FIELDS field when ha-form is not available. */
+  private _plainField(f: { field: { name: string; label: string; selector: Raw }; path: Path; list?: boolean }) {
+    const v = getPath(this._config, f.path);
+    const sel = f.field.selector;
+    let control;
+    if (sel.entity) {
+      control = this._entity(String(v ?? ''), sel.entity.domain, (x) => this.updateConfig(f.path, x || undefined));
+    } else if (sel.boolean) {
+      control = html`<input type="checkbox" .checked=${v === true} @change=${(e: Event) => this.updateConfig(f.path, (e.target as HTMLInputElement).checked)} />`;
+    } else if (sel.number) {
+      control = html`<input type="number" .value=${v == null ? '' : String(v)} @change=${(e: Event) => {
+        const s = (e.target as HTMLInputElement).value; this.updateConfig(f.path, s === '' ? undefined : Number(s)); }} />`;
+    } else if (sel.select) {
+      control = html`<select .value=${String(v ?? '')} @change=${(e: Event) => this.updateConfig(f.path, (e.target as HTMLSelectElement).value)}>
+        ${sel.select.options.map((o: { value: string; label: string }) => html`<option value=${o.value} ?selected=${o.value === v}>${o.label}</option>`)}</select>`;
+    } else {
+      const text = f.list && Array.isArray(v) ? v.join(', ') : String(v ?? '');
+      control = html`<input .value=${text} @change=${(e: Event) => {
+        const s = (e.target as HTMLInputElement).value;
+        this.updateConfig(f.path, f.list ? s.split(',').map((x) => x.trim()).filter(Boolean) : s || undefined); }} />`;
+    }
+    return html`<label data-field=${f.path.join('.')}>${f.field.label}${control}</label>`;
+  }
+
   private _entity(value: string, domain: string[], onPick: (v: string) => void) {
     if (customElements.get('ha-selector')) {
       return html`<ha-selector .hass=${this.hass} .selector=${{ entity: { domain } }} .value=${value}
@@ -78,7 +102,7 @@ export class HeatPump3dCardEditor extends LitElement {
     // Task 9 replaces this with the tabbed UI; for now every section is shown in turn.
     const sections = [...TAB_FIELDS.heat_pump, ...TAB_FIELDS.tanks, ...TAB_FIELDS.circuits];
     return html`
-      ${sections.map((s) => html`<h3>${s.title ?? 'Plant'}</h3>${this._haForm ? this._sectionForm(s.fields) : nothing}`)}
+      ${sections.map((s) => html`<h3>${s.title ?? 'Plant'}</h3>${this._haForm ? this._sectionForm(s.fields) : s.fields.map((f) => this._plainField(f))}`)}
 
       <h3>Zones</h3>
       <p class="hint">Name, control entity (valve, switch or thermostat), and optionally the room temperature.</p>

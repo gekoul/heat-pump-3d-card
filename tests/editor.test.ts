@@ -130,4 +130,26 @@ describe('options editor', () => {
     expect(() => validateConfig(seen[0])).not.toThrow();
     ed.remove();
   });
+
+  it('plain_inputs_when_ha_form_absent', async () => {
+    expect(customElements.get('ha-form')).toBeUndefined();
+    const ed = document.createElement('heat-pump-3d-card-editor') as HTMLElement & { setConfig(c: unknown): void; updateComplete: Promise<unknown> };
+    ed.setConfig({ ...HeatPump3dCard.getStubConfig(), entities: { power: 'sensor.p' }, buffer: { litres: 500 } });
+    document.body.appendChild(ed);
+    await ed.updateComplete;
+    const seen: Raw[] = [];
+    ed.addEventListener('config-changed', (e) => seen.push((e as CustomEvent).detail.config));
+    const inputs = [...ed.shadowRoot!.querySelectorAll('input')] as HTMLInputElement[];
+    const power = inputs.find((x) => x.value === 'sensor.p')!;
+    expect(power).toBeDefined();
+    power.value = 'sensor.q'; power.dispatchEvent(new Event('change'));
+    expect(seen.at(-1)!.entities.power).toBe('sensor.q');
+    const lit = inputs.find((x) => x.type === 'number' && x.value === '500')!;
+    expect(lit).toBeDefined();
+    lit.value = '600'; lit.dispatchEvent(new Event('change'));
+    expect(seen.at(-1)!.buffer.litres).toBe(600);
+    const total = Object.values(TAB_FIELDS).flat().reduce((n, s) => n + s.fields.length, 0);
+    expect(ed.shadowRoot!.querySelectorAll('[data-field]').length).toBe(total);
+    ed.remove();
+  });
 });

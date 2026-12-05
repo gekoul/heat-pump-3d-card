@@ -79,4 +79,9 @@ describe('validateConfig', () => {
     expect(c.rules.flow_rate_lpm).toBe(36);
     expect(validateConfig({ template: 'direct', entities: {} }).rules.flow_rate_lpm).toBeUndefined();
   });
+
+  it('empty_zones_does_not_shadow_legacy_keys', () => {
+    const c = validateConfig({ template: 'buffered', zones: [], emitters: { underfloor: ['A'] }, entities: { zones: ['binary_sensor.a'] } });
+    expect(c.zones).toEqual([{ name: 'A', type: 'underfloor', circuit: 'mixed', control: 'binary_sensor.a' }]);
+  });
 });
