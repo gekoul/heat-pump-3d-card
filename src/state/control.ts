@@ -1,0 +1,77 @@
+import type { HomeAssistant } from '../types';
+import { readOnOff } from './read';
+
+export interface ControlReading {
+  demand: boolean | null;
+  /** Fan level 0..1, null when unknown. */
+  fan: number | null;
+  /** Room temperature in °C (climate only), null when unknown. */
+  temp: number | null;
+  /** Short engineer-view text. */
+  detail: string;
+}
+
+const NONE: ControlReading = { demand: null, fan: null, temp: null, detail: 'no data' };
+
+function num(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function fanModeLevel(mode: unknown): number {
+  const m = typeof mode === 'string' ? mode.trim().toLowerCase() : '';
+  if (m === 'low') return 1 / 3;
+  if (m === 'high') return 1;
+  if (m === 'off') return 0;
+  return 2 / 3; // medium, mid, or any other text
+}
+
+/** Reads a zone's control entity (thermostat, fan, switch, numeric sensor) into demand / fan level / room temp. */
+export function readControl(hass: HomeAssistant, entityId: string | undefined): ControlReading {
+  if (!entityId) return { ...NONE };
+  const e = hass.states[entityId];
+  if (!e) return { ...NONE };
+  const state = e.state.trim().toLowerCase();
+  if (state === 'unavailable' || state === 'unknown' || state === '') return { ...NONE };
+  const domain = entityId.split('.')[0];
+
+  if (domain === 'climate') {
+    const action = typeof e.attributes.hvac_action === 'string' ? e.attributes.hvac_action.trim().toLowerCase() : null;
+    let demand: boolean | null;
+    if (action !== null) {
+      demand = ['heating', 'cooling', 'fan', 'drying'].includes(action) ? true : ['idle', 'off'].includes(action) ? false : null;
+    } else {
+      demand = state === 'off' ? false : null;
+    }
+    const running = action !== null && ['heating', 'cooling', 'fan'].includes(action);
+    const fan = running ? fanModeLevel(e.attributes.fan_mode) : 0;
+    let temp = num(e.attributes.current_temperature);
+    if (temp !== null && hass.config?.unit_system?.temperature === '°F') temp = ((temp - 32) * 5) / 9;
+    const detail = `climate hvac_action=${action ?? 'n/a'}, fan_mode=${e.attributes.fan_mode ?? 'n/a'}`;
+    return { demand, fan, temp, detail };
+  }
+
+  if (domain === 'fan') {
+    const on = readOnOff(hass, entityId);
+    if (on === null) return { ...NONE };
+    if (!on) return { demand: false, fan: 0, temp: null, detail: 'fan off' };
+    const pct = num(e.attributes.percentage);
+    const fan = pct === null ? 2 / 3 : Math.min(1, Math.max(0, pct / 100));
+    return { demand: true, fan, temp: null, detail: pct === null ? 'fan on' : `fan on ${pct} %` };
+  }
+
+  if (domain === 'sensor' || domain === 'input_number') {
+    const n = num(e.state);
+    if (n === null) return { ...NONE };
+    return { demand: n > 0, fan: Math.min(1, Math.max(0, n / 100)), temp: null, detail: `sensor ${n}` };
+  }
+
+  // switch, binary_sensor, input_boolean, valve and anything else
+  const on = readOnOff(hass, entityId);
+  if (on === null) return { ...NONE };
+  return { demand: on, fan: on ? 2 / 3 : 0, temp: null, detail: `${domain} ${on ? 'on' : 'off'}` };
+}
