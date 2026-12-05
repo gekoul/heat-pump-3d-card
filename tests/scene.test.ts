@@ -66,4 +66,12 @@ describe('tile layout', () => {
   it('direct_circuit_parts_inside_room', () => {
     for (const p of Object.values(PLACE.direct)) { expect(p[0]).toBeGreaterThan(ROOM.x0); expect(p[0]).toBeLessThan(ROOM.x1); expect(p[2]).toBeGreaterThan(ROOM.z0); }
   });
+  it('direct_circuit_parts_clear_of_tiles', () => {
+    for (const p of Object.values(PLACE.direct)) {
+      for (const t of tileLayout(8)) {
+        const inside = Math.abs(p[0] - t.pos[0]) < TILE.w / 2 && p[2] > t.pos[2] - TILE.d / 2 - TILE.stubT && p[2] < t.pos[2] + TILE.d / 2;
+        expect(inside).toBe(false);
+      }
+    }
+  });
 });

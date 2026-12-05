@@ -29,12 +29,12 @@ export const PLACE = {
   circulator: { pos: [2.3, 0.62, -1.75] as V3, rotY: 0 },  // front on the mixer's axis (George's review)
   manifold: { pos: [2.75, 0.45, -2.45] as V3 },     // first port module starts here (return bar axis)
   bypassTee: [1.86, 0.45, -2.45] as V3,              // mixer bypass joins the secondary return here
-  // Direct (unmixed) circuit: placeholder positions beside the mixed parts, tee off the buffer flow; Task 7 may tune.
+  // Direct (unmixed) circuit: placeholder positions in the pipe corridor behind the tile rows (clear of tiles + stubs); Task 7 may tune.
   direct: {
-    tee: [2.9, 0.9, -1.75] as V3,
-    pump: [3.5, 0.62, -1.75] as V3,
-    manifold: [4.4, 0.45, -2.45] as V3,
-    returnTee: [4.2, 0.45, -2.45] as V3,
+    tee: [3.9, 0.9, -2.3] as V3,
+    pump: [4.1, 0.62, -2.3] as V3,
+    manifold: [4.6, 0.45, -2.45] as V3,
+    returnTee: [4.3, 0.45, -2.45] as V3,
   },
   returnJunction: [0.18, 0.2, -2.3] as V3,           // cylinder + buffer returns meet behind the diverter
 };
