@@ -13,8 +13,8 @@ import type { PlantState } from '../src/state/derive';
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 const STATE: PlantState = {
-  mode: 'heating', compressor: true, primaryFlow: true, diverter: 'heating', secondaryFlow: true,
-  zones: [{ name: 'Attic', open: false, heating: false, temp: null }, { name: 'Bedrooms', open: true, heating: true, temp: 21 }],
+  mode: 'heating', compressor: true, primaryFlow: true, diverter: 'heating', secondaryFlow: true, directFlow: null,
+  zones: [{ name: 'Attic', type: 'underfloor', circuit: 'mixed', demand: false, flowing: false, fan: null, temp: null, label: 'off' }, { name: 'Bedrooms', type: 'underfloor', circuit: 'mixed', demand: true, flowing: true, fan: null, temp: 21, label: 'heating' }],
   stats: [],
   temps: { outdoor: 6.2, flow: 34.1, ret: 30.6, dhwTop: null, dhwBottom: 39, bufTop: 33.4, bufBottom: 29.8 },
   kpi: { heatKw: 5.3, cop: null, powerKw: 1.62 },

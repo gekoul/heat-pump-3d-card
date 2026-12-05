@@ -539,7 +539,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       sec_to_mixer: sec, mixer_to_pump: sec, pump_to_manifold: sec, sec_return: sec, mixer_bypass: sec,
       expansion: false,
     };
-    s.zones.forEach((z, i) => { on[`zone_${i}_flow`] = z.heating; on[`zone_${i}_return`] = z.heating; });
+    s.zones.forEach((z, i) => { on[`zone_${i}_flow`] = z.flowing; on[`zone_${i}_return`] = z.flowing; });
     const cooling = s.mode === 'cooling';
     for (const k in pipes) {
       const p = pipes[k];
@@ -547,8 +547,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       if (!k.startsWith('ref_')) p.core.emissive.setHex(cooling ? (p.hot ? COOL_SUPPLY : COOL_RETURN) : p.base);
     }
     s.zones.forEach((z, i) => {
-      if (loops[i] && (loops[i].heating !== z.heating || loops[i].cooling !== cooling)) paintLoop(loops[i], z.heating, cooling);
-      if (leds.zones[i]) leds.zones[i].emissiveIntensity = z.open ? 2 : 0;
+      if (loops[i] && (loops[i].heating !== z.flowing || loops[i].cooling !== cooling)) paintLoop(loops[i], z.flowing, cooling);
+      if (leds.zones[i]) leds.zones[i].emissiveIntensity = z.demand ? 2 : 0;
     });
     leds.odu.emissiveIntensity = s.compressor ? 3 : 0.2;
     leds.diverter.emissiveIntensity = primary ? 3 : 0.2;
@@ -564,8 +564,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     temp(chips.bufBottom, s.temps.bufBottom);
     zoneChips.forEach((c, i) => {
       const z = s.zones[i];
-      c.value.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.heating ? (s.mode === 'cooling' ? 'cooling' : 'heating') : z?.open ? 'valve open' : 'off');
-      c.root.classList.toggle('off', !z?.heating);
+      c.value.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.label ?? 'off');
+      c.root.classList.toggle('off', !z?.flowing);
     });
     drawStats(s);
   }

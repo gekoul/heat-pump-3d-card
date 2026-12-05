@@ -1,8 +1,20 @@
-import type { HeatPumpCardConfig, RoleName } from '../config';
+import type { Circuit, HeatPumpCardConfig, RoleName, ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
+import { readControl } from './control';
 import { readNumber, readOnOff, readStat, readText } from './read';
 
 export type Mode = 'heating' | 'cooling' | 'dhw' | 'circulating' | 'idle' | 'unknown';
+
+export interface ZoneState {
+  name: string;
+  type: ZoneType;
+  circuit: Circuit;
+  demand: boolean | null;
+  flowing: boolean;
+  fan: number | null;
+  temp: number | null;
+  label: string;
+}
 
 export interface PlantState {
   mode: Mode;
@@ -10,7 +22,8 @@ export interface PlantState {
   primaryFlow: boolean | null;
   diverter: 'dhw' | 'heating' | null;
   secondaryFlow: boolean | null;
-  zones: { name: string; open: boolean | null; heating: boolean; temp: number | null }[];
+  directFlow: boolean | null;
+  zones: ZoneState[];
   stats: { name: string; value: number | null; unit: string; text: string | null }[];
   temps: {
     outdoor: number | null; flow: number | null; ret: number | null;
@@ -108,13 +121,45 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
       : `secondary pump ${Math.round(w)} W ${secondaryFlow ? '>' : '≤'} ${sr.above} W`;
   }
 
-  // Zones: heat only when the valve is open AND water is really moving through that circuit.
-  const circuitMoving = cfg.secondary_pump
+  // Direct circuit pump: a power sensor (W/kW/MW) over a threshold, or an on/off entity.
+  const usesDirect = cfg.zones.some((z) => z.circuit === 'direct');
+  let directFlow: boolean | null = null;
+  if (usesDirect) {
+    const dr = cfg.circuits.direct;
+    const unit = (dr.pump ? hass.states[dr.pump]?.attributes.unit_of_measurement : undefined)?.toString().trim();
+    if (unit === 'W' || unit === 'kW' || unit === 'MW') {
+      const w = readNumber(hass, dr.pump, 'power_w');
+      directFlow = w === null ? null : w > dr.running_above;
+      reasons.direct = w === null ? 'direct pump: no data' : `direct pump ${Math.round(w)} W ${directFlow ? '>' : '≤'} ${dr.running_above} W`;
+    } else {
+      directFlow = readOnOff(hass, dr.pump);
+      reasons.direct = directFlow === null ? 'direct pump: no data' : `direct pump ${dr.pump} ${directFlow ? 'on' : 'off'}`;
+    }
+  }
+
+  // Zones: flow only when the zone calls for it AND water is really moving through its circuit.
+  const mixedMoving = cfg.secondary_pump
     ? secondaryFlow === true
     : primaryFlow === true && diverter !== 'dhw';
-  const zones = cfg.zones.map((z) => {
-    const open = readOnOff(hass, z.control);
-    return { name: z.name, open, heating: open === true && circuitMoving, temp: readNumber(hass, z.temperature, 'temp_c') };
+  const zones: ZoneState[] = cfg.zones.map((z) => {
+    const ctl = readControl(hass, z.control);
+    const moving = z.circuit === 'direct' ? directFlow === true : mixedMoving;
+    const valve = z.type === 'fan_coil' && z.valve ? readOnOff(hass, z.valve) : null;
+    const flowing = z.type === 'fan_coil'
+      ? (z.valve ? valve === true : true) && moving
+      : ctl.demand === true && moving;
+    const temp = z.temperature
+      ? (z.temperature.startsWith('climate.') ? readControl(hass, z.temperature).temp : readNumber(hass, z.temperature, 'temp_c'))
+      : ctl.temp;
+    const label = flowing ? (mode === 'cooling' ? 'cooling' : 'heating')
+      : z.type === 'fan_coil' && ctl.fan !== null && ctl.fan > 0 ? 'fan only'
+      : ctl.demand === true ? 'calling'
+      : ctl.demand === null ? 'no data'
+      : 'off';
+    reasons[`zone:${z.name}`] = z.type === 'fan_coil' && z.valve
+      ? `${ctl.detail}, valve ${valve === null ? 'no data' : valve ? 'open' : 'closed'}`
+      : ctl.detail;
+    return { name: z.name, type: z.type, circuit: z.circuit, demand: ctl.demand, flowing, fan: ctl.fan, temp, label };
   });
 
   const stats = cfg.statistics.map((st) => {
@@ -141,5 +186,5 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   reasons.cop = copEntity !== null ? 'COP sensor' : cop !== null ? 'heat ÷ power' : 'needs heat and power';
   reasons.power = powerW === null ? 'power: no data' : `${cr.entity} sensor`;
 
-  return { mode, compressor, primaryFlow, diverter, secondaryFlow, zones, stats, temps, kpi: { heatKw, cop, powerKw }, reasons };
+  return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps, kpi: { heatKw, cop, powerKw }, reasons };
 }
