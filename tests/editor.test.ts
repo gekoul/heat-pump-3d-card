@@ -11,6 +11,29 @@ import {
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 type Raw = Record<string, any>;
+type Ed = HTMLElement & { setConfig(c: unknown): void; updateComplete: Promise<unknown> };
+
+/** Create the editor, set its config, attach it and wait for the first render. */
+async function mountEditor(config: unknown): Promise<Ed> {
+  const ed = document.createElement('heat-pump-3d-card-editor') as Ed;
+  ed.setConfig(config);
+  document.body.appendChild(ed);
+  await ed.updateComplete;
+  return ed;
+}
+const tabEl = (ed: Ed, i: number) => ed.shadowRoot!.querySelectorAll('[role="tab"]')[i] as HTMLElement;
+async function openTab(ed: Ed, i: number) { tabEl(ed, i).click(); await ed.updateComplete; }
+async function openZone(ed: Ed, i = 0) {
+  (ed.shadowRoot!.querySelectorAll('.zone-head')[i] as HTMLElement).click(); await ed.updateComplete;
+}
+const buttonByText = (ed: Ed, text: string) =>
+  [...ed.shadowRoot!.querySelectorAll('button')].find((b) => b.textContent!.trim() === text) as HTMLButtonElement | undefined;
+const configEvents = (ed: Ed) => {
+  const seen: Raw[] = [];
+  ed.addEventListener('config-changed', (e) => seen.push((e as CustomEvent).detail.config));
+  return seen;
+};
+const zoneCfg = (zones: Raw[]) => ({ ...HeatPump3dCard.getStubConfig(), zones });
 
 describe('options editor', () => {
   it('stub_config_is_valid', () => {
@@ -133,23 +156,114 @@ describe('options editor', () => {
 
   it('plain_inputs_when_ha_form_absent', async () => {
     expect(customElements.get('ha-form')).toBeUndefined();
-    const ed = document.createElement('heat-pump-3d-card-editor') as HTMLElement & { setConfig(c: unknown): void; updateComplete: Promise<unknown> };
-    ed.setConfig({ ...HeatPump3dCard.getStubConfig(), entities: { power: 'sensor.p' }, buffer: { litres: 500 } });
-    document.body.appendChild(ed);
-    await ed.updateComplete;
-    const seen: Raw[] = [];
-    ed.addEventListener('config-changed', (e) => seen.push((e as CustomEvent).detail.config));
-    const inputs = [...ed.shadowRoot!.querySelectorAll('input')] as HTMLInputElement[];
-    const power = inputs.find((x) => x.value === 'sensor.p')!;
+    const ed = await mountEditor({
+      ...HeatPump3dCard.getStubConfig(), entities: { power: 'sensor.p' }, buffer: { litres: 500 },
+      zones: [{ name: 'Lounge', type: 'fan_coil', control: 'climate.l' }],
+    });
+    const seen = configEvents(ed);
+    const inputs = () => [...ed.shadowRoot!.querySelectorAll('input')] as HTMLInputElement[];
+    const power = inputs().find((x) => x.value === 'sensor.p')!;
     expect(power).toBeDefined();
     power.value = 'sensor.q'; power.dispatchEvent(new Event('change'));
     expect(seen.at(-1)!.entities.power).toBe('sensor.q');
-    const lit = inputs.find((x) => x.type === 'number' && x.value === '500')!;
+    await openTab(ed, 1);
+    const lit = inputs().find((x) => x.type === 'number' && x.value === '500')!;
     expect(lit).toBeDefined();
     lit.value = '600'; lit.dispatchEvent(new Event('change'));
     expect(seen.at(-1)!.buffer.litres).toBe(600);
-    const total = Object.values(TAB_FIELDS).flat().reduce((n, s) => n + s.fields.length, 0);
-    expect(ed.shadowRoot!.querySelectorAll('[data-field]').length).toBe(total);
+    // every TAB_FIELDS field is a plain control on its own tab
+    let total = 0;
+    for (const [i, id] of (['heat_pump', 'tanks', 'circuits'] as const).entries()) {
+      await openTab(ed, i);
+      const n = TAB_FIELDS[id].reduce((k, s) => k + s.fields.length, 0);
+      expect(ed.shadowRoot!.querySelectorAll('[data-field]').length).toBe(n);
+      total += n;
+    }
+    expect(total).toBe(Object.values(TAB_FIELDS).flat().reduce((n, s) => n + s.fields.length, 0));
+    // zone card pickers fall back to plain inputs too
+    await openTab(ed, 3); await openZone(ed);
+    const control = inputs().find((x) => x.value === 'climate.l')!;
+    expect(control).toBeDefined();
+    control.value = 'fan.l'; control.dispatchEvent(new Event('change'));
+    expect(seen.at(-1)!.zones[0].control).toBe('fan.l');
+    const valve = ed.shadowRoot!.querySelector('[data-zone-field="valve"] input') as HTMLInputElement;
+    valve.value = 'switch.v'; valve.dispatchEvent(new Event('change'));
+    expect(seen.at(-1)!.zones[0].valve).toBe('switch.v');
+    ed.remove();
+  });
+
+  it('tabs_render_and_switch', async () => {
+    const ed = await mountEditor(HeatPump3dCard.getStubConfig());   // test helper: create, setConfig, append, await updateComplete
+    const tabs = [...ed.shadowRoot!.querySelectorAll('[role="tab"]')].map((t) => t.textContent!.trim());
+    expect(tabs).toEqual(['Heat pump', 'Tanks', 'Circuits', 'Zones', 'Floor stats']);
+    (ed.shadowRoot!.querySelectorAll('[role="tab"]')[3] as HTMLElement).click(); await ed.updateComplete;
+    expect(ed.shadowRoot!.textContent).toContain('Add zone (0 of 8)');
+    expect(tabEl(ed, 3).getAttribute('aria-selected')).toBe('true');
+    expect(tabEl(ed, 0).getAttribute('aria-selected')).toBe('false');
+    ed.remove();
+  });
+
+  it('zone_card_collapsed_line_and_expand', async () => {
+    const ed = await mountEditor(zoneCfg([{ name: 'Kitchen', type: 'radiator', circuit: 'direct' }]));
+    await openTab(ed, 3);
+    const text = ed.shadowRoot!.textContent!;
+    expect(text).toContain('Kitchen');
+    expect(text).toContain('Radiator · direct circuit');
+    expect(buttonByText(ed, 'Fan coil')).toBeUndefined();
+    await openZone(ed);
+    const name = [...ed.shadowRoot!.querySelectorAll('label')].find((l) => l.textContent!.trim().startsWith('Name'));
+    expect(name?.querySelector('input')?.value).toBe('Kitchen');
+    expect(buttonByText(ed, 'Fan coil')).toBeDefined();
+    ed.remove();
+  });
+
+  it('type_segment_fires_config_changed', async () => {
+    const ed = await mountEditor(zoneCfg([{ name: 'Kitchen', type: 'radiator', circuit: 'direct' }]));
+    const seen = configEvents(ed);
+    await openTab(ed, 3); await openZone(ed);
+    buttonByText(ed, 'Fan coil')!.click();
+    expect(seen.at(-1)!.zones[0].type).toBe('fan_coil');
+    ed.remove();
+  });
+
+  it('valve_field_only_for_fan_coils', async () => {
+    for (const [type, has] of [['radiator', false], ['fan_coil', true]] as const) {
+      const ed = await mountEditor(zoneCfg([{ name: 'Z', type }]));
+      await openTab(ed, 3); await openZone(ed);
+      expect(ed.shadowRoot!.textContent!.includes('Valve (optional)')).toBe(has);
+      ed.remove();
+    }
+  });
+
+  it('circuits_tab_shows_usage', async () => {
+    const ed = await mountEditor(zoneCfg([
+      { name: 'A', type: 'underfloor' }, { name: 'B', type: 'underfloor', circuit: 'mixed' }, { name: 'C', type: 'radiator' },
+    ]));
+    await openTab(ed, 2);
+    const text = ed.shadowRoot!.textContent!;
+    expect(text).toContain('used by 2 zones');
+    expect(text).toContain('used by 1 zone');
+    ed.remove();
+  });
+
+  it('thermostat_hint_when_control_is_climate', async () => {
+    const ed = await mountEditor(zoneCfg([{ name: 'K', type: 'radiator', control: 'climate.k' }]));
+    await openTab(ed, 3); await openZone(ed);
+    expect(ed.shadowRoot!.textContent).toContain('Optional — taken from the thermostat');
+    ed.remove();
+  });
+
+  it('boolean_shows_effective_default_without_writing_it', async () => {
+    const { secondary_pump: _s, ...rest } = HeatPump3dCard.getStubConfig() as Raw;
+    const ed = await mountEditor(rest);
+    const seen = configEvents(ed);
+    await openTab(ed, 2);
+    const box = ed.shadowRoot!.querySelector('[data-field="secondary_pump"] input') as HTMLInputElement;
+    expect(box.checked).toBe(true);           // buffered template: secondary pump defaults on
+    const mix = ed.shadowRoot!.querySelector('[data-field="mixing_valve"] input') as HTMLInputElement;
+    mix.checked = false; mix.dispatchEvent(new Event('change'));
+    expect(seen.at(-1)!.mixing_valve).toBe(false);
+    expect('secondary_pump' in seen.at(-1)!).toBe(false);
     ed.remove();
   });
 });

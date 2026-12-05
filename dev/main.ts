@@ -1,6 +1,7 @@
 /** Dev harness: George's plant config with sample states. Not shipped. */
 (globalThis as { HP3D_ASSET_BASE?: string }).HP3D_ASSET_BASE = '/assets/';
 import '../src/heat-pump-3d-card';
+import '../src/editor/editor';
 import type { HomeAssistant } from '../src/types';
 
 const E = {
@@ -169,3 +170,33 @@ for (const [name, sample] of Object.entries(SCENES)) {
   bar.appendChild(b);
 }
 (bar.firstChild as HTMLButtonElement).click();
+
+// ---- Editor preview: "show editor" mounts the visual editor in a 500 px box (HA's dialog width) beside the card.
+// Edits re-render the card, as in HA: config-changed → card.setConfig + editor.setConfig.
+const editorBox = document.getElementById('editor-box')!;
+type EditorEl = HTMLElement & { setConfig(c: unknown): void; hass?: HomeAssistant };
+let editor: EditorEl | undefined;
+const toggle = document.createElement('button');
+toggle.className = 'tool';
+toggle.textContent = 'show editor';
+toggle.onclick = () => {
+  if (!editor) {
+    editor = document.createElement('heat-pump-3d-card-editor') as EditorEl;
+    editor.addEventListener('config-changed', (e) => {
+      const next = (e as CustomEvent).detail.config;
+      editor!.setConfig(next);
+      try { current = next; card.setConfig(next); } catch (err) { console.warn(err); }
+    });
+    editorBox.appendChild(editor);
+  }
+  editor.setConfig(current);
+  editor.hass = card.hass;
+  editorBox.hidden = !editorBox.hidden;
+  toggle.textContent = editorBox.hidden ? 'show editor' : 'hide editor';
+  toggle.classList.toggle('on', !editorBox.hidden);
+};
+bar.appendChild(toggle);
+// Scene buttons swap the config: keep an open editor in step.
+bar.addEventListener('click', (e) => {
+  if (editor && e.target !== toggle && (e.target as HTMLElement).tagName === 'BUTTON') { editor.setConfig(current); editor.hass = card.hass; }
+});
