@@ -17,8 +17,10 @@ import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
 import type { PlantState } from '../state/derive';
 import type { Engine, EngineOptions } from './engine';
-import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, circuitsInUse, tileLayout, type V3 } from './layout-t1';
-import { PIPE_R_ZONE, assignPorts, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLanes, zoneRoute } from './circuits';
+import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, tileLayout, type V3 } from './layout-t1';
+import { PIPE_R_ZONE, assignPorts, circuitFlowOn, circuitMains, directFlowRoute, directReturnRoute, zoneLanes, zoneRoute,
+  type DirectMain, type MixedMain } from './circuits';
+import { framedDistance } from './framing';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
@@ -108,8 +110,10 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     ));
   // Room tiles and their emitters are fetched only when a zone needs them.
   const typesUsed = new Set(cfg.zones.map((z) => z.type));
-  // Each circuit (mixer + Wilo + manifold, or direct pump + manifold) is drawn only when a zone uses it.
-  const inUse = circuitsInUse(cfg.zones);
+  // Each circuit (mixer + Wilo + manifold, or direct pump + manifold) is drawn only when a zone uses it:
+  // a circuit exists exactly when circuitMains() lists mains for it.
+  const mains = circuitMains(cfg.zones);
+  const inUse = { mixed: mains.mixed.length > 0, direct: mains.direct.length > 0 };
   const ports = assignPorts(cfg.zones);
   const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'circulator',
     ...(inUse.mixed ? ['mixing_valve'] : []),
@@ -407,21 +411,25 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // expansion vessel: scenery drop pipe into the primary return (never shows flow)
   pipe('expansion', portOf(loaded['expansion_vessel'], 'port_in'), at(PLACE.expansionTee, [0, 1, 0]), COLD, 'glass', 0.02, ['y', 'z', 'x']);
   // secondary: buffer flow → mixer inlet; return bypass → mixer 2nd inlet; mixed water → Wilo (bottom in, top out) → manifold
-  if (mixer && circ && mixedM) {
-    pipe('sec_to_mixer', portOf(buffer, 'port_sec_flow'), portOf(mixer, 'port_in'), WARM);
-    pipe('mixer_to_pump', portOf(mixer, 'port_a'), portOf(circ, 'port_in'), WARM, 'glass', 0.032, ['y', 'x', 'z']);
-    pipe('pump_to_manifold', portOf(circ, 'port_out'), portOf(mixedM.end, 'port_flow_in'), WARM);
-    pipe('sec_return', portOf(mixedM.end, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
-    pipe('mixer_bypass', portOf(mixer, 'port_b'), at(PLACE.bypassTee, [0, 1, 0]), COOL, 'glass', 0.026, ['y', 'z', 'x']);
-  }
+  // (only called for the circuits circuitMains() lists, so their parts exist)
+  const MIXED_MAINS: Record<MixedMain, () => void> = {
+    sec_to_mixer: () => pipe('sec_to_mixer', portOf(buffer, 'port_sec_flow'), portOf(mixer!, 'port_in'), WARM),
+    mixer_to_pump: () => pipe('mixer_to_pump', portOf(mixer!, 'port_a'), portOf(circ!, 'port_in'), WARM, 'glass', 0.032, ['y', 'x', 'z']),
+    pump_to_manifold: () => pipe('pump_to_manifold', portOf(circ!, 'port_out'), portOf(mixedM!.end, 'port_flow_in'), WARM),
+    sec_return: () => pipe('sec_return', portOf(mixedM!.end, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL),
+    mixer_bypass: () => pipe('mixer_bypass', portOf(mixer!, 'port_b'), at(PLACE.bypassTee, [0, 1, 0]), COOL, 'glass', 0.026, ['y', 'z', 'x']),
+  };
   // direct (unmixed) circuit: tee off the secondary flow (or the buffer itself) → its own pump → its own manifold;
   // the return tees into the secondary return behind the mixed manifold (or goes straight back to the buffer).
-  if (directPump && directM) {
-    tube('direct_flow', directFlowRoute(portOf(buffer, 'port_sec_flow').p, inUse.mixed, portOf(directPump, 'port_in').p), WARM);
-    pipe('direct_pump_to_manifold', portOf(directPump, 'port_out'), portOf(directM.end, 'port_flow_in'), WARM);
-    if (inUse.mixed) tube('direct_return', directReturnRoute(portOf(directM.end, 'port_return_out').p), COOL);
-    else pipe('direct_return', portOf(directM.end, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL);
-  }
+  const DIRECT_MAINS: Record<DirectMain, () => void> = {
+    direct_flow: () => tube('direct_flow', directFlowRoute(portOf(buffer, 'port_sec_flow').p, inUse.mixed, portOf(directPump!, 'port_in').p), WARM),
+    direct_pump_to_manifold: () => pipe('direct_pump_to_manifold', portOf(directPump!, 'port_out'), portOf(directM!.end, 'port_flow_in'), WARM),
+    direct_return: () => (inUse.mixed
+      ? tube('direct_return', directReturnRoute(portOf(directM!.end, 'port_return_out').p), COOL)
+      : pipe('direct_return', portOf(directM!.end, 'port_return_out'), portOf(buffer, 'port_sec_return'), COOL)),
+  };
+  mains.mixed.forEach((k) => MIXED_MAINS[k]());
+  mains.direct.forEach((k) => DIRECT_MAINS[k]());
   // Zone pipes: each in a lane of its own along the corridor, then forward on the floor to its tile
   // (front-row tiles are reached between two back-row tiles). See circuits.ts.
   const lanes = zoneLanes(zoneCount);
@@ -714,6 +722,11 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     renderer.shadowMap.needsUpdate = true;
     resize();
   }
+  // Aspect-aware framing: a narrow card pulls the camera back so the outdoor unit and all 8 tiles stay in frame.
+  // Only on an actual size change; the user's orbit direction and zoom ratio are kept.
+  let fitDist = new THREE.Vector3(...CAMERA.pos).distanceTo(new THREE.Vector3(...CAMERA.target));
+  let lastW = 0, lastH = 0;
+  const offset = new THREE.Vector3();
   function resize() {
     const { w, h } = size();
     renderer.setSize(w, h, false);
@@ -721,6 +734,16 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     labelRenderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    if (w !== lastW || h !== lastH) {
+      lastW = w; lastH = h;
+      const fit = framedDistance(w / h);
+      if (Math.abs(fit - fitDist) > 1e-6) {
+        offset.copy(camera.position).sub(controls.target).multiplyScalar(fit / fitDist);
+        camera.position.copy(controls.target).add(offset);
+        controls.maxDistance = Math.max(20, fit * 1.5);
+        fitDist = fit;
+      }
+    }
     dirty = true;
   }
   resize();

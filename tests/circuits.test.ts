@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import {
-  assignPorts, circuitPipeKeys, circuitFlowOn, zoneLanes, zoneRoute, directFlowRoute, directReturnRoute, PIPE_R_ZONE,
+  assignPorts, circuitMains, circuitPipeKeys, circuitFlowOn, zoneLanes, zoneRoute, directFlowRoute, directReturnRoute, PIPE_R_ZONE,
 } from '../src/scene/circuits';
 import { MANIFOLD_PORT, PLACE, ROOM, TILE, tileLayout } from '../src/scene/layout-t1';
 import type { Circuit, ZoneType } from '../src/config';
@@ -32,6 +32,28 @@ describe('circuits built and their pipes', () => {
     const k = circuitPipeKeys({ mixed: true, direct: true });
     expect(k.mixed.length).toBe(5);
     expect(k.direct.length).toBe(3);
+  });
+});
+
+describe('circuit mains the scene builds (runtime calls circuitMains)', () => {
+  const z = (circuit: Circuit) => ({ circuit });
+  it('radiator_house_builds_no_mixed_mains', () => {
+    const m = circuitMains([z('direct'), z('direct'), z('direct')]);
+    expect(m.mixed).toEqual([]);
+    expect(m.direct).toEqual(['direct_flow', 'direct_pump_to_manifold', 'direct_return']);
+  });
+  it('underfloor_only_builds_no_direct_mains', () => {
+    const m = circuitMains([z('mixed'), z('mixed')]);
+    expect(m.mixed).toEqual(['sec_to_mixer', 'mixer_to_pump', 'pump_to_manifold', 'sec_return', 'mixer_bypass']);
+    expect(m.direct).toEqual([]);
+  });
+  it('no_zones_keeps_the_mixed_circuit', () => {
+    expect(circuitMains([])).toEqual({ mixed: circuitPipeKeys({ mixed: true, direct: false }).mixed, direct: [] });
+  });
+  it('both_circuits', () => {
+    const m = circuitMains([z('mixed'), z('direct')]);
+    expect(m.mixed.length).toBe(5);
+    expect(m.direct.length).toBe(3);
   });
 });
 

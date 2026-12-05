@@ -4,7 +4,7 @@
  */
 import { Vector3 } from 'three';
 import type { Circuit } from '../config';
-import { PLACE, TILE, TILE_PITCH, tileLayout, type V3 } from './layout-t1';
+import { PLACE, TILE, TILE_PITCH, circuitsInUse, tileLayout, type V3 } from './layout-t1';
 import { PORT_LEAD, simplify } from './pipes';
 
 /* ------------------------------------------------------------------ ports and pipe keys */
@@ -16,12 +16,23 @@ export function assignPorts(zones: { circuit: Circuit }[]): { mixed: number[]; d
   return out;
 }
 
-const MIXED_KEYS = ['sec_to_mixer', 'mixer_to_pump', 'pump_to_manifold', 'sec_return', 'mixer_bypass'];
-const DIRECT_KEYS = ['direct_flow', 'direct_pump_to_manifold', 'direct_return'];
+const MIXED_KEYS = ['sec_to_mixer', 'mixer_to_pump', 'pump_to_manifold', 'sec_return', 'mixer_bypass'] as const;
+const DIRECT_KEYS = ['direct_flow', 'direct_pump_to_manifold', 'direct_return'] as const;
+export type MixedMain = typeof MIXED_KEYS[number];
+export type DirectMain = typeof DIRECT_KEYS[number];
+export interface CircuitMains { mixed: MixedMain[]; direct: DirectMain[] }
 
 /** Main pipes of each circuit that is built. */
-export function circuitPipeKeys(inUse: { mixed: boolean; direct: boolean }): { mixed: string[]; direct: string[] } {
+export function circuitPipeKeys(inUse: { mixed: boolean; direct: boolean }): CircuitMains {
   return { mixed: inUse.mixed ? [...MIXED_KEYS] : [], direct: inUse.direct ? [...DIRECT_KEYS] : [] };
+}
+
+/**
+ * What the scene builds for these zones: a circuit (its pump, manifold, valves and these mains) exists only when it
+ * has mains here. The runtime decides everything circuit-related from this.
+ */
+export function circuitMains(zones: { circuit: Circuit }[]): CircuitMains {
+  return circuitPipeKeys(circuitsInUse(zones));
 }
 
 /** Water moves in the mixed mains with the secondary pump, in the direct mains with the direct pump only. */
