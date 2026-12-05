@@ -112,9 +112,9 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   const circuitMoving = cfg.secondary_pump
     ? secondaryFlow === true
     : primaryFlow === true && diverter !== 'dhw';
-  const zones = cfg.emitters.underfloor.map((name, i) => {
-    const open = readOnOff(hass, e.zones[i]);
-    return { name, open, heating: open === true && circuitMoving, temp: readNumber(hass, e.zone_temps[i], 'temp_c') };
+  const zones = cfg.zones.map((z) => {
+    const open = readOnOff(hass, z.control);
+    return { name: z.name, open, heating: open === true && circuitMoving, temp: readNumber(hass, z.temperature, 'temp_c') };
   });
 
   const stats = cfg.statistics.map((st) => {

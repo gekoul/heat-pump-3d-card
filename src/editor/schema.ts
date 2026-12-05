@@ -1,5 +1,5 @@
 /** Pure helpers for the options editor: immutable updates that keep YAML-only keys, aligned list rows, form schemas. */
-import { MAX_STATISTICS, MAX_UNDERFLOOR, ROLES, type RoleName } from '../config';
+import { MAX_STATISTICS, MAX_ZONES, ROLES, type RoleName } from '../config';
 
 type Raw = Record<string, any>;
 export type Path = (string | number)[];
@@ -30,7 +30,7 @@ function withZones(c: Raw, names: string[], valves: string[], temps: string[]): 
 /** Zone rows: name + valve entity + optional temperature entity, always the same length. */
 export function addZone(c: Raw): Raw {
   const { names, valves, temps } = zoneLists(c);
-  if (names.length >= MAX_UNDERFLOOR) return c;
+  if (names.length >= MAX_ZONES) return c;
   return withZones(c, [...names, `Zone ${names.length + 1}`], [...valves, ''], [...temps, '']);
 }
 export function removeZone(c: Raw, i: number): Raw {

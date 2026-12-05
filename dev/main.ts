@@ -26,8 +26,10 @@ const config = {
   mixing_valve: true,
   dhw: { litres: 300, immersion: true },
   buffer: { litres: 500 },
-  emitters: { underfloor: ['Attic', 'Bedrooms', 'Ground floor', 'Living room'] },
-  entities: { ...E, zones: ZONES, zone_temps: TEMPS },
+  zones: ['Attic', 'Bedrooms', 'Ground floor', 'Living room'].map((name, i) => ({
+    name, type: 'underfloor', control: ZONES[i], temperature: TEMPS[i],
+  })),
+  entities: { ...E },
   // Daily values only (George, 2026-12-01). Outside temperature stays on the outdoor unit, not on the floor.
   statistics: [
     { entity: 'sensor.heat_pump_energy_today', name: 'Electricity today' },

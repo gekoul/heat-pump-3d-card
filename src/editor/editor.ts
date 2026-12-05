@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
-import { MAX_STATISTICS, MAX_UNDERFLOOR } from '../config';
+import { MAX_STATISTICS, MAX_ZONES } from '../config';
 import {
   addStat, addZone, getPath, moveZone, PLANT_FIELDS, removeStat, removeZone, RULE_FIELDS, sensorSchema, setPath, type Path,
 } from './schema';
@@ -101,7 +101,7 @@ export class HeatPump3dCardEditor extends LitElement {
           <button title="Move down" @click=${() => this._commit(moveZone(c, i, +1))}>↓</button>
           <button title="Remove" @click=${() => this._commit(removeZone(c, i))}>✕</button>
         </span></div>`)}
-      <button ?disabled=${names.length >= MAX_UNDERFLOOR} @click=${() => this._commit(addZone(c))}>+ Add zone</button>
+      <button ?disabled=${names.length >= MAX_ZONES} @click=${() => this._commit(addZone(c))}>+ Add zone</button>
 
       <h3>Statistics on the floor</h3>
       <p class="hint">Up to ${MAX_STATISTICS} daily values, e.g. electricity today, heat produced today, space COP today.</p>

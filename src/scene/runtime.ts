@@ -223,7 +223,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   stretch(buffer, 'buffer_tank', cfg.buffer.litres);
 
   // manifold: end + one module per zone + mirrored end
-  const zoneCount = cfg.emitters.underfloor.length;
+  const zoneCount = cfg.zones.length;
   const mx = PLACE.manifold.pos;
   const manifoldEnd = place('manifold_end', mx);
   const modules: THREE.Object3D[] = [];
@@ -496,9 +496,9 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // zone label: floor name + its room/floor temperature when a sensor is configured
   const zoneChips = panels.map((p, i) => {
     const b = box(p);
-    return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.emitters.underfloor[i]);
+    return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.zones[i].name);
   });
-  const hasZoneTemps = cfg.entities.zone_temps.length > 0;
+  const hasZoneTemps = cfg.zones.some((z) => z.temperature);
 
   // hydro display (canvas texture on the UV-mapped `display` plane)
   const dispCanvas = document.createElement('canvas');

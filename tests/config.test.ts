@@ -19,31 +19,51 @@ describe('validateConfig', () => {
     expect(c.rules.secondary_running.above).toBe(20);
   });
 
-  it('zones_count_must_match', () => {
-    expect(() =>
-      validateConfig({
-        template: 'buffered',
-        emitters: { underfloor: ['Attic', 'Bedrooms'] },
-        entities: { zones: ['binary_sensor.a'] },
-      }),
-    ).toThrow(/2.*1|1.*2/);
+  it('zones_new_shape_with_defaults', () => {
+    const c = validateConfig({ template: 'buffered', zones: [
+      { name: 'GF', type: 'underfloor', control: 'binary_sensor.gf' },
+      { name: 'Kitchen', type: 'radiator', control: 'climate.k' },
+      { name: 'Living', type: 'fan_coil', control: 'fan.l', valve: 'switch.v', temperature: 'sensor.t', circuit: 'mixed' }] });
+    expect(c.zones.map((z) => [z.type, z.circuit])).toEqual([['underfloor', 'mixed'], ['radiator', 'direct'], ['fan_coil', 'mixed']]);
+    expect(c.zones[2]).toMatchObject({ valve: 'switch.v', temperature: 'sensor.t' });
+    expect(c.circuits.direct.running_above).toBe(20);
   });
-
-  it('underfloor_max_8', () => {
-    const names = Array.from({ length: 9 }, (_, i) => `Z${i}`);
-    expect(() =>
-      validateConfig({
-        template: 'buffered',
-        emitters: { underfloor: names },
-        entities: { zones: names.map((n) => `binary_sensor.${n}`) },
-      }),
-    ).toThrow(/8/);
+  it('legacy_underfloor_lists_migrate', () => {
+    const c = validateConfig({ template: 'buffered', emitters: { underfloor: ['A', 'B'] },
+      entities: { zones: ['binary_sensor.a', 'binary_sensor.b'], zone_temps: ['sensor.ta', 'sensor.tb'] } });
+    expect(c.zones).toEqual([
+      { name: 'A', type: 'underfloor', circuit: 'mixed', control: 'binary_sensor.a', temperature: 'sensor.ta' },
+      { name: 'B', type: 'underfloor', circuit: 'mixed', control: 'binary_sensor.b', temperature: 'sensor.tb' }]);
   });
-
-  it('zone_temps_count_must_match_when_given', () => {
-    const base = { template: 'buffered', emitters: { underfloor: ['A', 'B'] } };
-    expect(() => validateConfig({ ...base, entities: { zones: ['z.a', 'z.b'], zone_temps: ['t.a'] } })).toThrow(/2.*1|1.*2/);
-    expect(validateConfig({ ...base, entities: { zones: ['z.a', 'z.b'] } }).entities.zone_temps).toEqual([]);
+  it('legacy_fan_coils_become_no_data_zones', () => {
+    const c = validateConfig({ template: 'buffered', emitters: { underfloor: [], fan_coils: ['Office'] }, entities: { zones: [] } });
+    expect(c.zones).toEqual([{ name: 'Office', type: 'fan_coil', circuit: 'direct' }]);
+  });
+  it('legacy_count_mismatch_still_throws', () => {
+    expect(() => validateConfig({ template: 'buffered', emitters: { underfloor: ['A', 'B'] }, entities: { zones: ['x.a'] } }))
+      .toThrow('2 underfloor zone names but 1 zone entities');
+  });
+  it('new_shape_wins_over_legacy', () => {
+    const c = validateConfig({ template: 'buffered', zones: [{ name: 'N', type: 'radiator' }], emitters: { underfloor: ['Old'] }, entities: { zones: ['x.o'] } });
+    expect(c.zones.map((z) => z.name)).toEqual(['N']);
+  });
+  it('zones_max_8', () => {
+    const zones = Array.from({ length: 9 }, (_, i) => ({ name: `Z${i}`, type: 'underfloor' }));
+    expect(() => validateConfig({ template: 'buffered', zones })).toThrow('Heat Pump 3D Card: at most 8 zones (got 9).');
+  });
+  it('unknown_zone_type_names_the_zone', () => {
+    expect(() => validateConfig({ template: 'buffered', zones: [{ name: 'A', type: 'underfloor' }, { name: 'B' }, { name: 'Kitchen', type: 'radiators' }] }))
+      .toThrow('Heat Pump 3D Card: zone 3 ("Kitchen") has unknown type "radiators" — use underfloor, radiator or fan_coil.');
+  });
+  it('unknown_circuit_names_the_zone', () => {
+    expect(() => validateConfig({ template: 'buffered', zones: [{ name: 'K', type: 'radiator', circuit: 'hot' }] }))
+      .toThrow('Heat Pump 3D Card: zone 1 ("K") has unknown circuit "hot" — use mixed or direct.');
+  });
+  it('empty_entity_strings_dropped_and_direct_circuit_options', () => {
+    const c = validateConfig({ template: 'buffered', zones: [{ name: 'A', control: '', temperature: '' }],
+      circuits: { direct: { pump: '', running_above: 35, flow_temp: 'sensor.ft' } } });
+    expect(c.zones).toEqual([{ name: 'A', type: 'underfloor', circuit: 'mixed' }]);
+    expect(c.circuits.direct).toEqual({ running_above: 35, flow_temp: 'sensor.ft' });
   });
 
   it('statistics_defaults_and_max_8', () => {
