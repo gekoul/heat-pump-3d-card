@@ -2,7 +2,8 @@ import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
 import { MAX_STATISTICS, MAX_ZONES } from '../config';
 import {
-  addStat, addZone, getPath, moveZone, PLANT_FIELDS, removeStat, removeZone, RULE_FIELDS, sensorSchema, setPath, type Path,
+  addStat, addZone, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, TAB_FIELDS, zoneEntityDomains, zonesOf,
+  type Path,
 } from './schema';
 
 type Raw = Record<string, any>;
@@ -54,7 +55,7 @@ export class HeatPump3dCardEditor extends LitElement {
       for (const f of fields) {
         const v = e.detail.value[f.field.name];
         if (v === data[f.field.name]) continue;
-        next = setPath(next, f.path, f.list ? String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean) : v);
+        next = setPath(next, f.path, f.list ? String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean) : v === '' ? undefined : v);
       }
       this._commit(next);
     };
@@ -72,36 +73,25 @@ export class HeatPump3dCardEditor extends LitElement {
 
   render() {
     const c = this._config;
-    const names: string[] = Array.isArray(c.emitters?.underfloor) ? c.emitters.underfloor : [];
+    const zones = zonesOf(c);
     const stats: { entity: string; name?: string }[] = Array.isArray(c.statistics) ? c.statistics : [];
-    const roles = sensorSchema();
+    // Task 9 replaces this with the tabbed UI; for now every section is shown in turn.
+    const sections = [...TAB_FIELDS.heat_pump, ...TAB_FIELDS.tanks, ...TAB_FIELDS.circuits];
     return html`
-      <h3>Plant</h3>
-      ${this._haForm ? this._sectionForm(PLANT_FIELDS) : nothing}
+      ${sections.map((s) => html`<h3>${s.title ?? 'Plant'}</h3>${this._haForm ? this._sectionForm(s.fields) : nothing}`)}
 
-      <h3>Sensors</h3>
-      <p class="hint">Pick the entity for each role you have. Anything left empty shows as "no data" — the card never guesses.</p>
-      ${this._haForm
-        ? html`<ha-form .hass=${this.hass} .data=${c.entities ?? {}} .schema=${roles} .computeLabel=${(s: { label: string }) => s.label}
-            @value-changed=${(e: CustomEvent) => {
-              let next = c;
-              for (const r of roles) next = setPath(next, ['entities', r.name], e.detail.value[r.name] || undefined);
-              this._commit(next);
-            }}></ha-form>`
-        : roles.map((r) => html`<div>${r.label}${this._entity(String(c.entities?.[r.name] ?? ''), r.selector.entity.domain, (v) => this.updateConfig(['entities', r.name], v || undefined))}</div>`)}
-
-      <h3>Underfloor zones</h3>
-      <p class="hint">Name, valve entity (open/closed), and optionally the floor's thermostat or temperature sensor.</p>
-      ${names.map((n, i) => html`<div class="row">
-        <input .value=${n} @change=${(e: Event) => this.updateConfig(['emitters', 'underfloor', i], (e.target as HTMLInputElement).value)} />
-        ${this._entity(String(c.entities?.zones?.[i] ?? ''), ['binary_sensor', 'switch', 'sensor', 'valve'], (v) => this.updateConfig(['entities', 'zones', i], v))}
-        ${this._entity(String(c.entities?.zone_temps?.[i] ?? ''), ['sensor', 'climate'], (v) => this.updateConfig(['entities', 'zone_temps', i], v))}
+      <h3>Zones</h3>
+      <p class="hint">Name, control entity (valve, switch or thermostat), and optionally the room temperature.</p>
+      ${zones.map((z, i) => html`<div class="row">
+        <input .value=${String(z.name ?? '')} @change=${(e: Event) => this._commit(setZoneField(c, i, 'name', (e.target as HTMLInputElement).value))} />
+        ${this._entity(String(z.control ?? ''), zoneEntityDomains(z.type ?? 'underfloor'), (v) => this._commit(setZoneField(c, i, 'control', v)))}
+        ${this._entity(String(z.temperature ?? ''), ['sensor', 'climate'], (v) => this._commit(setZoneField(c, i, 'temperature', v)))}
         <span class="btns">
           <button title="Move up" @click=${() => this._commit(moveZone(c, i, -1))}>↑</button>
           <button title="Move down" @click=${() => this._commit(moveZone(c, i, +1))}>↓</button>
           <button title="Remove" @click=${() => this._commit(removeZone(c, i))}>✕</button>
         </span></div>`)}
-      <button ?disabled=${names.length >= MAX_ZONES} @click=${() => this._commit(addZone(c))}>+ Add zone</button>
+      <button ?disabled=${zones.length >= MAX_ZONES} @click=${() => this._commit(addZone(c))}>+ Add zone</button>
 
       <h3>Statistics on the floor</h3>
       <p class="hint">Up to ${MAX_STATISTICS} daily values, e.g. electricity today, heat produced today, space COP today.</p>
@@ -110,9 +100,6 @@ export class HeatPump3dCardEditor extends LitElement {
         <input .value=${s.name ?? ''} placeholder="Name (optional)" @change=${(e: Event) => this.updateConfig(['statistics', i, 'name'], (e.target as HTMLInputElement).value || undefined)} />
         <button title="Remove" @click=${() => this._commit(removeStat(c, i))}>✕</button></div>`)}
       <button ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(c))}>+ Add statistic</button>
-
-      <h3>Rules</h3>
-      ${this._haForm ? this._sectionForm(RULE_FIELDS) : nothing}
     `;
   }
 }

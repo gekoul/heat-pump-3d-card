@@ -1,5 +1,7 @@
 /** Pure helpers for the options editor: immutable updates that keep YAML-only keys, aligned list rows, form schemas. */
-import { MAX_STATISTICS, MAX_ZONES, ROLES, type RoleName } from '../config';
+import {
+  defaultCircuit, legacyZones, MAX_STATISTICS, MAX_ZONES, type Circuit, type RoleName, type ZoneType,
+} from '../config';
 
 type Raw = Record<string, any>;
 export type Path = (string | number)[];
@@ -14,37 +16,63 @@ export function setPath(obj: unknown, path: Path, value: unknown): Raw {
   return copy;
 }
 
-const list = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => (x == null ? '' : String(x))) : []);
-const pad = (a: string[], n: number) => [...a.slice(0, n), ...Array(Math.max(0, n - a.length)).fill('')];
-
-function zoneLists(c: Raw) {
-  const names = list(c.emitters?.underfloor);
-  return { names, valves: pad(list(c.entities?.zones), names.length), temps: pad(list(c.entities?.zone_temps), names.length) };
-}
-function withZones(c: Raw, names: string[], valves: string[], temps: string[]): Raw {
-  let o = setPath(c, ['emitters', 'underfloor'], names);
-  o = setPath(o, ['entities', 'zones'], valves);
-  return setPath(o, ['entities', 'zone_temps'], temps);
+/** Zones as the editor sees them: `zones` if non-empty, else built from the legacy keys (same mapping as validateConfig). */
+export function zonesOf(c: Raw): Raw[] {
+  return Array.isArray(c.zones) && c.zones.length > 0 ? c.zones : legacyZones(c);
 }
 
-/** Zone rows: name + valve entity + optional temperature entity, always the same length. */
+/** Write `zones` and drop the legacy keys, so the editor only ever saves the new shape. */
+function withZones(c: Raw, zones: Raw[]): Raw {
+  const { emitters: _e, ...rest } = c;
+  const { zones: _z, zone_temps: _t, ...ent } = (c.entities ?? {}) as Raw;
+  return { ...rest, entities: ent, zones };
+}
+
+/** Add a zone named with the first unused "Zone n" (names stay unique; state keys reasons by name). No-op at 8. */
 export function addZone(c: Raw): Raw {
-  const { names, valves, temps } = zoneLists(c);
-  if (names.length >= MAX_ZONES) return c;
-  return withZones(c, [...names, `Zone ${names.length + 1}`], [...valves, ''], [...temps, '']);
+  const zs = zonesOf(c);
+  if (zs.length >= MAX_ZONES) return c;
+  const used = new Set(zs.map((z) => z.name));
+  let n = 1;
+  while (used.has(`Zone ${n}`)) n++;
+  return withZones(c, [...zs, { name: `Zone ${n}`, type: 'underfloor', circuit: 'mixed' }]);
 }
 export function removeZone(c: Raw, i: number): Raw {
-  const { names, valves, temps } = zoneLists(c);
-  const drop = <T,>(a: T[]) => a.filter((_, j) => j !== i);
-  return withZones(c, drop(names), drop(valves), drop(temps));
+  return withZones(c, zonesOf(c).filter((_, j) => j !== i));
 }
 export function moveZone(c: Raw, i: number, dir: -1 | 1): Raw {
+  const zs = [...zonesOf(c)];
   const j = i + dir;
-  const { names, valves, temps } = zoneLists(c);
-  if (j < 0 || j >= names.length) return c;
-  const swap = <T,>(a: T[]) => { const b = [...a]; [b[i], b[j]] = [b[j], b[i]]; return b; };
-  return withZones(c, swap(names), swap(valves), swap(temps));
+  if (i < 0 || i >= zs.length || j < 0 || j >= zs.length) return c;
+  [zs[i], zs[j]] = [zs[j], zs[i]];
+  return withZones(c, zs);
 }
+/** Set one field of one zone; an empty string removes it. */
+export function setZoneField(c: Raw, i: number, field: string, value: unknown): Raw {
+  const zs = zonesOf(c).map((z) => ({ ...z }));
+  if (i < 0 || i >= zs.length) return c;
+  if (value === '' || value === undefined) delete zs[i][field]; else zs[i][field] = value;
+  return withZones(c, zs);
+}
+/** Change a zone's type: the circuit follows the new type's default only if it was still the old type's default; the valve is fan-coil only. */
+export function setZoneType(c: Raw, i: number, type: ZoneType): Raw {
+  const zs = zonesOf(c).map((z) => ({ ...z }));
+  if (i < 0 || i >= zs.length) return c;
+  const z = zs[i];
+  const old = (z.type ?? 'underfloor') as ZoneType;
+  if ((z.circuit ?? defaultCircuit(old)) === defaultCircuit(old)) z.circuit = defaultCircuit(type);
+  z.type = type;
+  if (type !== 'fan_coil') delete z.valve;
+  return withZones(c, zs);
+}
+export const zonesOnCircuit = (c: Raw, circuit: Circuit): number =>
+  zonesOf(c).filter((z) => (z.circuit ?? defaultCircuit((z.type ?? 'underfloor') as ZoneType)) === circuit).length;
+
+/** Entity domains worth offering for a zone's control, by type. */
+export const zoneEntityDomains = (type: ZoneType): string[] =>
+  type === 'fan_coil'
+    ? ['climate', 'fan', 'switch', 'binary_sensor', 'input_boolean', 'sensor']
+    : ['binary_sensor', 'switch', 'valve', 'climate', 'input_boolean'];
 
 /** Statistics rows: entity + optional name (max 8). */
 export function addStat(c: Raw): Raw {
@@ -56,50 +84,75 @@ export function removeStat(c: Raw, i: number): Raw {
   return setPath(c, ['statistics'], s.filter((_, j) => j !== i));
 }
 
-/** Labels and sensible entity domains per sensor role (the editor shows one picker per role). */
-export const ROLE_META: Record<RoleName, { label: string; domain: string[] }> = {
-  outdoor_temp: { label: 'Outdoor temperature', domain: ['sensor', 'weather'] },
-  flow_temp: { label: 'Flow temperature', domain: ['sensor'] },
-  return_temp: { label: 'Return temperature', domain: ['sensor'] },
-  power: { label: 'Electrical power (W or kW)', domain: ['sensor'] },
-  heat_output: { label: 'Heat output (optional)', domain: ['sensor'] },
-  cop: { label: 'COP sensor (optional)', domain: ['sensor'] },
-  duty: { label: 'Duty / mode sensor', domain: ['sensor', 'select', 'input_select'] },
-  diverter: { label: '3-way valve state (if no duty sensor)', domain: ['binary_sensor', 'switch', 'sensor'] },
-  primary_pump: { label: 'Primary pump (optional)', domain: ['binary_sensor', 'switch', 'sensor'] },
-  dhw_top: { label: 'Hot water cylinder — top', domain: ['sensor'] },
-  dhw_bottom: { label: 'Hot water cylinder — bottom', domain: ['sensor'] },
-  buffer_top: { label: 'Buffer — top', domain: ['sensor'] },
-  buffer_bottom: { label: 'Buffer — bottom', domain: ['sensor'] },
-  secondary_pump_power: { label: 'Secondary pump power (W)', domain: ['sensor'] },
-};
-
 export interface FormField { name: string; label: string; selector: Raw }
+export interface TabField { field: FormField; path: Path; list?: boolean }
+export interface TabSection { title?: string; fields: TabField[] }
 
-export const sensorSchema = (): FormField[] =>
-  ROLES.map((r) => ({ name: r, label: ROLE_META[r].label, selector: { entity: { domain: ROLE_META[r].domain } } }));
+const ent = (role: RoleName, label: string, domain: string[]): TabField =>
+  ({ field: { name: role, label, selector: { entity: { domain } } }, path: ['entities', role] });
+const num = (name: string, label: string, path: Path, min: number, max: number, step: number): TabField =>
+  ({ field: { name, label, selector: { number: { min, max, step, mode: 'box' } } }, path });
+const bool = (name: string, label: string, path: Path): TabField =>
+  ({ field: { name, label, selector: { boolean: {} } }, path });
 
-/** Plant section: form field name → config path. */
-export const PLANT_FIELDS: { field: FormField; path: Path }[] = [
-  { field: { name: 'template', label: 'Layout', selector: { select: { mode: 'dropdown', options: [
-    { value: 'buffered', label: 'Buffer + hot water cylinder (T1)' },
-    { value: 'direct', label: 'Direct, no buffer (coming soon)' },
-    { value: 'heating_only', label: 'Heating only (coming soon)' }] } } }, path: ['template'] },
-  { field: { name: 'unit_kind', label: 'Heat pump type', selector: { select: { mode: 'dropdown', options: [
-    { value: 'split', label: 'Split (outdoor + hydro unit)' }, { value: 'monobloc', label: 'Monobloc (coming soon)' }] } } }, path: ['unit', 'kind'] },
-  { field: { name: 'dhw_litres', label: 'Hot water cylinder (litres)', selector: { number: { min: 80, max: 1000, step: 10, mode: 'box' } } }, path: ['dhw', 'litres'] },
-  { field: { name: 'immersion', label: 'Immersion heater', selector: { boolean: {} } }, path: ['dhw', 'immersion'] },
-  { field: { name: 'buffer_litres', label: 'Buffer (litres)', selector: { number: { min: 25, max: 2000, step: 25, mode: 'box' } } }, path: ['buffer', 'litres'] },
-  { field: { name: 'mixing_valve', label: 'Mixing valve', selector: { boolean: {} } }, path: ['mixing_valve'] },
-  { field: { name: 'secondary_pump', label: 'Secondary circulator', selector: { boolean: {} } }, path: ['secondary_pump'] },
-];
+export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats'] as const;
+export type TabId = (typeof TABS)[number];
 
-export const RULE_FIELDS: { field: FormField; path: Path; list?: boolean }[] = [
-  { field: { name: 'compressor_w', label: 'Compressor is on above (W)', selector: { number: { min: 0, max: 5000, step: 10, mode: 'box' } } }, path: ['rules', 'compressor_on', 'above'] },
-  { field: { name: 'secondary_w', label: 'Secondary pump is running above (W)', selector: { number: { min: 0, max: 500, step: 1, mode: 'box' } } }, path: ['rules', 'secondary_running', 'above'] },
-  { field: { name: 'dhw_values', label: 'Duty values that mean hot water (comma separated)', selector: { text: {} } }, path: ['rules', 'diverter', 'dhw_when'], list: true },
-  { field: { name: 'flow_rate_lpm', label: 'Primary flow rate (L/min, optional — for heat output)', selector: { number: { min: 0, max: 200, step: 1, mode: 'box' } } }, path: ['rules', 'flow_rate_lpm'] },
-];
+/** Field groups for the form-driven tabs (Zones and Floor stats are list editors, built by hand). */
+export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]> = {
+  heat_pump: [
+    { fields: [
+      { field: { name: 'template', label: 'Layout', selector: { select: { mode: 'dropdown', options: [
+        { value: 'buffered', label: 'Buffer + hot water cylinder (T1)' },
+        { value: 'direct', label: 'Direct, no buffer (coming soon)' },
+        { value: 'heating_only', label: 'Heating only (coming soon)' }] } } }, path: ['template'] },
+      { field: { name: 'unit_kind', label: 'Heat pump type', selector: { select: { mode: 'dropdown', options: [
+        { value: 'split', label: 'Split (outdoor + hydro unit)' }, { value: 'monobloc', label: 'Monobloc (coming soon)' }] } } }, path: ['unit', 'kind'] },
+    ] },
+    { title: 'Readings', fields: [
+      ent('outdoor_temp', 'Outdoor temperature', ['sensor', 'weather']),
+      ent('power', 'Electrical power (W or kW)', ['sensor']),
+      ent('flow_temp', 'Flow temperature', ['sensor']),
+      ent('return_temp', 'Return temperature', ['sensor']),
+      ent('heat_output', 'Heat output (optional)', ['sensor']),
+      ent('cop', 'COP sensor (optional)', ['sensor']),
+    ] },
+    { title: 'What it is doing', fields: [
+      ent('duty', 'Duty / mode sensor', ['sensor', 'select', 'input_select']),
+      ent('diverter', '3-way valve state (if no duty sensor)', ['binary_sensor', 'switch', 'sensor']),
+      ent('primary_pump', 'Primary pump (optional)', ['binary_sensor', 'switch', 'sensor']),
+      num('compressor_w', 'Compressor is on above (W)', ['rules', 'compressor_on', 'above'], 0, 5000, 10),
+      { field: { name: 'dhw_values', label: 'Duty values that mean hot water (comma separated)', selector: { text: {} } }, path: ['rules', 'diverter', 'dhw_when'], list: true },
+      num('flow_rate_lpm', 'Primary flow rate (L/min, optional — for heat output)', ['rules', 'flow_rate_lpm'], 0, 200, 1),
+    ] },
+  ],
+  tanks: [
+    { title: 'Hot water cylinder', fields: [
+      num('dhw_litres', 'Hot water cylinder (litres)', ['dhw', 'litres'], 80, 1000, 10),
+      bool('immersion', 'Immersion heater', ['dhw', 'immersion']),
+      ent('dhw_top', 'Hot water cylinder — top', ['sensor']),
+      ent('dhw_bottom', 'Hot water cylinder — bottom', ['sensor']),
+    ] },
+    { title: 'Buffer', fields: [
+      num('buffer_litres', 'Buffer (litres)', ['buffer', 'litres'], 25, 2000, 25),
+      ent('buffer_top', 'Buffer — top', ['sensor']),
+      ent('buffer_bottom', 'Buffer — bottom', ['sensor']),
+    ] },
+  ],
+  circuits: [
+    { title: 'Mixed circuit', fields: [
+      bool('mixing_valve', 'Mixing valve', ['mixing_valve']),
+      bool('secondary_pump', 'Secondary circulator', ['secondary_pump']),
+      ent('secondary_pump_power', 'Secondary pump power (W)', ['sensor']),
+      num('secondary_w', 'Secondary pump is running above (W)', ['rules', 'secondary_running', 'above'], 0, 500, 1),
+    ] },
+    { title: 'Direct circuit', fields: [
+      { field: { name: 'direct_pump', label: 'Direct circuit pump (power or on/off)', selector: { entity: { domain: ['sensor', 'binary_sensor', 'switch', 'input_boolean'] } } }, path: ['circuits', 'direct', 'pump'] },
+      num('direct_running_above', 'Direct pump is running above (W)', ['circuits', 'direct', 'running_above'], 0, 500, 1),
+      { field: { name: 'direct_flow_temp', label: 'Direct circuit flow temperature (optional)', selector: { entity: { domain: ['sensor'] } } }, path: ['circuits', 'direct', 'flow_temp'] },
+    ] },
+  ],
+};
 
 export function getPath(obj: unknown, path: Path): unknown {
   return path.reduce<any>((o, k) => (o == null ? undefined : o[k as string]), obj);

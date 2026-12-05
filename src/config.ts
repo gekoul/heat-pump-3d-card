@@ -57,6 +57,25 @@ type Raw = Record<string, any>;
 
 const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {});
 
+/** Legacy (pre-`zones:`) keys to a zone list: emitters.underfloor names + entities.zones/zone_temps, emitters.fan_coils names.
+ *  Tolerant of ragged lists (missing entries are left out); validateConfig enforces the length checks. */
+export function legacyZones(r: Raw): ZoneConfig[] {
+  const em = obj(r.emitters);
+  const ent = obj(r.entities);
+  const underfloor: string[] = Array.isArray(em.underfloor) ? em.underfloor.map(String) : [];
+  const fanCoils: string[] = Array.isArray(em.fan_coils) ? em.fan_coils.map(String) : [];
+  const valves: string[] = Array.isArray(ent.zones) ? ent.zones.map(String) : [];
+  const temps: string[] = Array.isArray(ent.zone_temps) ? ent.zone_temps.map(String) : [];
+  return [
+    ...underfloor.map((name, i): ZoneConfig => ({
+      name, type: 'underfloor', circuit: 'mixed',
+      ...(valves[i] ? { control: valves[i] } : {}),
+      ...(temps[i] ? { temperature: temps[i] } : {}),
+    })),
+    ...fanCoils.map((name): ZoneConfig => ({ name, type: 'fan_coil', circuit: 'direct' })),
+  ];
+}
+
 export function validateConfig(raw: unknown): HeatPumpCardConfig {
   const r = obj(raw);
   if (!r.template) throw new Error('Heat Pump 3D Card: "template" is required.');
@@ -68,7 +87,8 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
   let zones: ZoneConfig[];
-  if (Array.isArray(r.zones)) {
+  // An empty `zones: []` (the stub config) does not shadow legacy keys; the editor's zonesOf() follows the same rule.
+  if (Array.isArray(r.zones) && r.zones.length > 0) {
     zones = r.zones.map((zr: unknown, i: number) => {
       const z = obj(zr);
       const name = String(z.name ?? '');
@@ -89,29 +109,20 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     });
   } else {
     // Legacy shape: emitters.underfloor names + entities.zones / zone_temps lists, emitters.fan_coils names.
-    const em = obj(r.emitters);
-    const underfloor: string[] = Array.isArray(em.underfloor) ? em.underfloor.map(String) : [];
-    const fanCoils: string[] = Array.isArray(em.fan_coils) ? em.fan_coils.map(String) : [];
-    const valves: string[] = Array.isArray(ent.zones) ? ent.zones.map(String) : [];
-    if (valves.length !== underfloor.length) {
+    const nNames = Array.isArray(obj(r.emitters).underfloor) ? obj(r.emitters).underfloor.length : 0;
+    const nValves = Array.isArray(ent.zones) ? ent.zones.length : 0;
+    if (nValves !== nNames) {
       throw new Error(
-        `Heat Pump 3D Card: ${underfloor.length} underfloor zone names but ${valves.length} zone entities — they must match.`,
+        `Heat Pump 3D Card: ${nNames} underfloor zone names but ${nValves} zone entities — they must match.`,
       );
     }
-    const temps: string[] = Array.isArray(ent.zone_temps) ? ent.zone_temps.map(String) : [];
-    if (temps.length && temps.length !== underfloor.length) {
+    const nTemps = Array.isArray(ent.zone_temps) ? ent.zone_temps.length : 0;
+    if (nTemps && nTemps !== nNames) {
       throw new Error(
-        `Heat Pump 3D Card: ${underfloor.length} underfloor zones but ${temps.length} zone temperature entities — they must match.`,
+        `Heat Pump 3D Card: ${nNames} underfloor zones but ${nTemps} zone temperature entities — they must match.`,
       );
     }
-    zones = [
-      ...underfloor.map((name, i): ZoneConfig => ({
-        name, type: 'underfloor', circuit: 'mixed',
-        ...(valves[i] ? { control: valves[i] } : {}),
-        ...(temps[i] ? { temperature: temps[i] } : {}),
-      })),
-      ...fanCoils.map((name): ZoneConfig => ({ name, type: 'fan_coil', circuit: 'direct' })),
-    ];
+    zones = legacyZones(r);
   }
   if (zones.length > MAX_ZONES) {
     throw new Error(`Heat Pump 3D Card: at most ${MAX_ZONES} zones (got ${zones.length}).`);
