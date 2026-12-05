@@ -17,7 +17,7 @@ import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
 import type { PlantState } from '../state/derive';
 import type { Engine, EngineOptions } from './engine';
-import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, type V3 } from './layout-t1';
+import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, tileLayout, type V3 } from './layout-t1';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
@@ -231,10 +231,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const farEnd = place('manifold_end', [mx[0] + zoneCount * MANIFOLD_PORT, mx[1], mx[2]], 0, undefined, true);
   farEnd.scale.x = -1;
   const panels: THREE.Object3D[] = [];
-  for (let i = 0; i < zoneCount; i++) {
-    const p = PLACE.zones.first;
-    panels.push(place('ufh_panel', [p[0] + i * PLACE.zones.pitch, p[1], p[2]], 0, `zone_${i}`, i > 0));
-  }
+  const tiles = tileLayout(zoneCount);
+  for (let i = 0; i < zoneCount; i++) panels.push(place('ufh_panel', tiles[i].pos, 0, `zone_${i}`, i > 0));
   scene.updateMatrixWorld(true);
 
   // --- room shell ---------------------------------------------------------------

@@ -1,5 +1,7 @@
 /** Template T1 (buffered) layout. Units: metres, three.js Y-up; models face +Z (towards the camera). */
 
+import type { Circuit } from '../config';
+
 /** One manifold port module (manifold_port.glb) is this long along the bar. */
 export const MANIFOLD_PORT = 0.10;
 /** Each end cap (manifold_end.glb) adds this much. */
@@ -10,6 +12,7 @@ export function manifoldLength(zones: number): number {
 }
 
 export type V3 = [number, number, number];
+
 
 /** Where each component sits. `rotY` in radians. */
 export const PLACE = {
@@ -26,9 +29,37 @@ export const PLACE = {
   circulator: { pos: [2.3, 0.62, -1.75] as V3, rotY: 0 },  // front on the mixer's axis (George's review)
   manifold: { pos: [2.75, 0.45, -2.45] as V3 },     // first port module starts here (return bar axis)
   bypassTee: [1.86, 0.45, -2.45] as V3,              // mixer bypass joins the secondary return here
-  zones: { first: [2.5, 0, 0.55] as V3, pitch: 1.08 }, // UFH panel centres along +X
+  // Direct (unmixed) circuit: placeholder positions beside the mixed parts, tee off the buffer flow; Task 7 may tune.
+  direct: {
+    tee: [2.9, 0.9, -1.75] as V3,
+    pump: [3.5, 0.62, -1.75] as V3,
+    manifold: [4.4, 0.45, -2.45] as V3,
+    returnTee: [4.2, 0.45, -2.45] as V3,
+  },
   returnJunction: [0.18, 0.2, -2.3] as V3,           // cylinder + buffer returns meet behind the diverter
 };
+
+/** Room tile (floor patch + wall stub) dimensions, metres. zone_tile.py (Blender) mirrors these numbers. */
+export const TILE = { w: 1.1, d: 1.0, stubH: 0.6, stubT: 0.05 };
+
+const TILE_X0 = 2.5;          // centre of the first tile in a row (left edge clear of STATS_FLOOR.x1)
+const TILE_PITCH_X = 1.15;    // >= TILE.w so tiles never overlap
+const TILE_Z = [-1.5, -0.2];  // row 0 (back, behind it the pipe corridor), row 1 (front)
+
+/** Floor centres of the zone tiles in the user's order: up to 4 per row, back row first, left to right. */
+export function tileLayout(n: number): { pos: V3; row: 0 | 1 }[] {
+  const out: { pos: V3; row: 0 | 1 }[] = [];
+  for (let i = 0; i < Math.min(n, 8); i++) {
+    const row = (i < 4 ? 0 : 1) as 0 | 1;
+    out.push({ pos: [TILE_X0 + (i % 4) * TILE_PITCH_X, 0, TILE_Z[row]], row });
+  }
+  return out;
+}
+
+/** Which hydraulic circuits carry zones; the mixed circuit is also shown when there are no zones yet. */
+export function circuitsInUse(zones: { circuit: Circuit }[]): { mixed: boolean; direct: boolean } {
+  return { mixed: zones.length === 0 || zones.some((z) => z.circuit === 'mixed'), direct: zones.some((z) => z.circuit === 'direct') };
+}
 
 /** Statistics tiles painted on the empty floor in front of the tanks (x0..x1, z0..z1), 4 columns × 2 rows. */
 export const STATS_FLOOR = { x0: -3.25, x1: 1.85, z0: -0.95, z1: 1.35, cols: 4, rows: 2 };
