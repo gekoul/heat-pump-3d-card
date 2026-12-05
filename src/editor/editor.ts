@@ -77,6 +77,9 @@ export class HeatPump3dCardEditor extends LitElement {
     .add { margin-top: 8px; }
     .zone { border: 1px solid var(--divider-color, #444); border-radius: 10px; margin: 8px 0; overflow: hidden; }
     .zone-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; min-width: 0; }
+    .zone-toggle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; border: none; padding: 0;
+      background: none; text-align: left; color: inherit; border-radius: 6px; }
+    .zone-toggle:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
     .zone-head .icon { flex: none; width: 24px; text-align: center; color: var(--primary-color); font-size: 18px; }
     .zone-head .text { flex: 1 1 auto; min-width: 0; }
     .zone-head .name, .zone-head .sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -235,29 +238,32 @@ export class HeatPump3dCardEditor extends LitElement {
   }
 
   private _zoneCard(z: Raw, i: number, count: number) {
-    const c = this._config;
     const type = (ZONE_TYPES.includes(z.type) ? z.type : 'underfloor') as ZoneType;
     const circuit = (z.circuit ?? defaultCircuit(type)) as Circuit;
     const open = this._open === i;
+    const toggle = () => { this._open = open ? null : i; };
     const stop = (fn: () => void) => (e: Event) => { e.stopPropagation(); fn(); };
     const control = String(z.control ?? '');
+    // The header is a plain container: the expand toggle and the move/remove buttons are sibling <button>s, so none of
+    // them is hidden inside another interactive element. Clicking the rest of the row also toggles (mouse convenience).
     return html`<div class="zone">
-      <div class="zone-head" role="button" tabindex="0" aria-expanded=${open ? 'true' : 'false'}
-        @click=${() => { this._open = open ? null : i; }}
-        @keydown=${(e: KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this._open = open ? null : i; } }}>
-        <span class="icon">${this._icon(type)}</span>
-        <span class="text"><span class="name">${z.name || `Zone ${i + 1}`}</span>
-          <span class="sub">${TYPE_LABELS[type]} · ${circuit} circuit</span></span>
+      <div class="zone-head" @click=${toggle}>
+        <button type="button" class="zone-toggle" id="zone-toggle-${i}" aria-expanded=${open ? 'true' : 'false'}
+          aria-controls="zone-body-${i}" @click=${stop(toggle)}>
+          <span class="icon" aria-hidden="true">${this._icon(type)}</span>
+          <span class="text"><span class="name">${z.name || `Zone ${i + 1}`}</span>
+            <span class="sub">${TYPE_LABELS[type]} · ${circuit} circuit</span></span>
+          <span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span>
+        </button>
         <span class="btns">
-          <button title="Move up" aria-label="Move up" ?disabled=${i === 0} @click=${stop(() => this._move(i, -1))}>↑</button>
-          <button title="Move down" aria-label="Move down" ?disabled=${i === count - 1} @click=${stop(() => this._move(i, 1))}>↓</button>
-          <button title="Remove" aria-label="Remove" @click=${stop(() => this._remove(i))}>✕</button>
+          <button type="button" title="Move up" aria-label="Move up" ?disabled=${i === 0} @click=${stop(() => this._move(i, -1))}>↑</button>
+          <button type="button" title="Move down" aria-label="Move down" ?disabled=${i === count - 1} @click=${stop(() => this._move(i, 1))}>↓</button>
+          <button type="button" title="Remove" aria-label="Remove" @click=${stop(() => this._remove(i))}>✕</button>
         </span>
-        <span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span>
       </div>
-      ${open ? html`<div class="zone-body">
+      ${open ? html`<div class="zone-body" id="zone-body-${i}" role="region" aria-labelledby="zone-toggle-${i}">
         <label class="field" data-zone-field="name">Name<input .value=${String(z.name ?? '')}
-          @change=${(e: Event) => this._commit(setZoneField(c, i, 'name', (e.target as HTMLInputElement).value))} /></label>
+          @change=${(e: Event) => this._commit(setZoneField(this._config, i, 'name', (e.target as HTMLInputElement).value))} /></label>
         <div class="field" data-zone-field="type">Type
           ${this._segment(ZONE_TYPES, TYPE_LABELS, type, (t) => this._commit(setZoneType(this._config, i, t)))}</div>
         <div class="field" data-zone-field="circuit">Circuit

@@ -24,7 +24,7 @@ async function mountEditor(config: unknown): Promise<Ed> {
 const tabEl = (ed: Ed, i: number) => ed.shadowRoot!.querySelectorAll('[role="tab"]')[i] as HTMLElement;
 async function openTab(ed: Ed, i: number) { tabEl(ed, i).click(); await ed.updateComplete; }
 async function openZone(ed: Ed, i = 0) {
-  (ed.shadowRoot!.querySelectorAll('.zone-head')[i] as HTMLElement).click(); await ed.updateComplete;
+  (ed.shadowRoot!.querySelectorAll('.zone-toggle')[i] as HTMLElement).click(); await ed.updateComplete;
 }
 const buttonByText = (ed: Ed, text: string) =>
   [...ed.shadowRoot!.querySelectorAll('button')].find((b) => b.textContent!.trim() === text) as HTMLButtonElement | undefined;
@@ -243,6 +243,27 @@ describe('options editor', () => {
     const text = ed.shadowRoot!.textContent!;
     expect(text).toContain('used by 2 zones');
     expect(text).toContain('used by 1 zone');
+    ed.remove();
+  });
+
+  it('zone_header_has_no_nested_interactive_controls', async () => {
+    const ed = await mountEditor(zoneCfg([{ name: 'Kitchen', type: 'radiator' }, { name: 'Lounge', type: 'fan_coil' }]));
+    await openTab(ed, 3);
+    const root = ed.shadowRoot!;
+    for (const el of root.querySelectorAll('.zone [role="button"], .zone button')) {
+      expect(el.querySelector('button, [role="button"]')).toBeNull();
+    }
+    const toggle = root.querySelector('.zone-toggle') as HTMLElement;
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click(); await ed.updateComplete;
+    expect((root.querySelector('.zone-toggle') as HTMLElement).getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('[data-zone-field="name"]')).not.toBeNull();
+    // the whole-row click is still a convenience: clicking the header (outside the controls) collapses it again
+    (root.querySelector('.zone-head') as HTMLElement).click(); await ed.updateComplete;
+    expect(root.querySelector('[data-zone-field="name"]')).toBeNull();
+    // move/remove stay separate, labelled buttons
+    expect(root.querySelectorAll('.zone-head button[aria-label="Remove"]')).toHaveLength(2);
     ed.remove();
   });
 
