@@ -1,7 +1,6 @@
 export type TemplateId = 'buffered' | 'direct' | 'heating_only';
 export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only'];
-export const MAX_UNDERFLOOR = 8;
-export const MAX_FAN_COILS = 6;
+export const MAX_ZONES = 8;
 export const MAX_STATISTICS = 8;
 
 /** Every single-entity sensor role the card understands (the editor offers one picker per role). */
@@ -10,6 +9,21 @@ export const ROLES = [
   'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
+
+export type ZoneType = 'underfloor' | 'radiator' | 'fan_coil';
+export const ZONE_TYPES: ZoneType[] = ['underfloor', 'radiator', 'fan_coil'];
+export type Circuit = 'mixed' | 'direct';
+export const CIRCUITS: Circuit[] = ['mixed', 'direct'];
+export const defaultCircuit = (t: ZoneType): Circuit => (t === 'underfloor' ? 'mixed' : 'direct');
+
+export interface ZoneConfig {
+  name: string;
+  type: ZoneType;
+  circuit: Circuit;
+  control?: string;
+  valve?: string;
+  temperature?: string;
+}
 
 export interface ThresholdRule { entity: string; above: number }
 
@@ -22,10 +36,12 @@ export interface HeatPumpCardConfig {
   buffer: { litres: number };
   mixing_valve: boolean;
   secondary_pump: boolean;
-  emitters: { underfloor: string[]; fan_coils: string[] };
-  /** Role → entity id. `zones` lists one valve entity per underfloor zone, in order; `zone_temps` (optional)
-   *  one room/floor temperature per zone, same order. */
-  entities: Partial<Record<RoleName, string>> & { zones: string[]; zone_temps: string[] };
+  /** Heat emitters, one entry per zone (max 8). Legacy `emitters`/`entities.zones` lists are migrated into this. */
+  zones: ZoneConfig[];
+  /** Settings for the direct (unmixed) heating circuit. */
+  circuits: { direct: { pump?: string; running_above: number; flow_temp?: string } };
+  /** Role → entity id. */
+  entities: Partial<Record<RoleName, string>>;
   /** Up to 8 HA entities shown as statistics tiles on the plant-room floor (e.g. energy today, COP today). */
   statistics: { entity: string; name?: string }[];
   rules: {
@@ -41,6 +57,36 @@ type Raw = Record<string, any>;
 
 const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {});
 
+/** Legacy (pre-`zones:`) keys to a zone list: emitters.underfloor names + entities.zones/zone_temps, emitters.fan_coils names.
+ *  Tolerant of ragged lists (missing entries are left out); validateConfig enforces the length checks. */
+export function legacyZones(r: Raw): ZoneConfig[] {
+  const em = obj(r.emitters);
+  const ent = obj(r.entities);
+  const underfloor: string[] = Array.isArray(em.underfloor) ? em.underfloor.map(String) : [];
+  const fanCoils: string[] = Array.isArray(em.fan_coils) ? em.fan_coils.map(String) : [];
+  const valves: string[] = Array.isArray(ent.zones) ? ent.zones.map(String) : [];
+  const temps: string[] = Array.isArray(ent.zone_temps) ? ent.zone_temps.map(String) : [];
+  // v0.1.0 allowed 8 underfloor zones plus fan coils; keep the underfloor zones and drop the fan coils that no longer
+  // fit under MAX_ZONES (more than 8 underfloor zones is still an error, raised by validateConfig).
+  const keep = Math.max(0, MAX_ZONES - underfloor.length);
+  return [
+    ...underfloor.map((name, i): ZoneConfig => ({
+      name, type: 'underfloor', circuit: 'mixed',
+      ...(valves[i] ? { control: valves[i] } : {}),
+      ...(temps[i] ? { temperature: temps[i] } : {}),
+    })),
+    ...fanCoils.slice(0, keep).map((name): ZoneConfig => ({ name, type: 'fan_coil', circuit: 'direct' })),
+  ];
+}
+
+/** How many legacy fan coils legacyZones() drops to stay within MAX_ZONES. */
+export function legacyFanCoilsDropped(r: Raw): number {
+  const em = obj(r.emitters);
+  const nUfh = Array.isArray(em.underfloor) ? em.underfloor.length : 0;
+  const nFc = Array.isArray(em.fan_coils) ? em.fan_coils.length : 0;
+  return Math.max(0, nFc - Math.max(0, MAX_ZONES - nUfh));
+}
+
 export function validateConfig(raw: unknown): HeatPumpCardConfig {
   const r = obj(raw);
   if (!r.template) throw new Error('Heat Pump 3D Card: "template" is required.');
@@ -48,30 +94,56 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     throw new Error(`Heat Pump 3D Card: unknown template "${r.template}". Use one of: ${TEMPLATES.join(', ')}.`);
   }
 
-  const em = obj(r.emitters);
-  const underfloor: string[] = Array.isArray(em.underfloor) ? em.underfloor.map(String) : [];
-  const fan_coils: string[] = Array.isArray(em.fan_coils) ? em.fan_coils.map(String) : [];
-  if (underfloor.length > MAX_UNDERFLOOR) {
-    throw new Error(`Heat Pump 3D Card: at most ${MAX_UNDERFLOOR} underfloor zones (got ${underfloor.length}).`);
-  }
-  if (fan_coils.length > MAX_FAN_COILS) {
-    throw new Error(`Heat Pump 3D Card: at most ${MAX_FAN_COILS} fan coils (got ${fan_coils.length}).`);
-  }
-
   const ent = obj(r.entities);
-  const zones: string[] = Array.isArray(ent.zones) ? ent.zones.map(String) : [];
-  if (zones.length !== underfloor.length) {
-    throw new Error(
-      `Heat Pump 3D Card: ${underfloor.length} underfloor zone names but ${zones.length} zone entities — they must match.`,
-    );
+  const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+  let zones: ZoneConfig[];
+  // An empty `zones: []` (the stub config) does not shadow legacy keys; the editor's zonesOf() follows the same rule.
+  if (Array.isArray(r.zones) && r.zones.length > 0) {
+    zones = r.zones.map((zr: unknown, i: number) => {
+      const z = obj(zr);
+      const name = String(z.name ?? '');
+      const type = z.type ?? 'underfloor';
+      if (!ZONE_TYPES.includes(type)) {
+        throw new Error(`Heat Pump 3D Card: zone ${i + 1} ("${name}") has unknown type "${type}" — use underfloor, radiator or fan_coil.`);
+      }
+      const circuit = z.circuit ?? defaultCircuit(type);
+      if (!CIRCUITS.includes(circuit)) {
+        throw new Error(`Heat Pump 3D Card: zone ${i + 1} ("${name}") has unknown circuit "${circuit}" — use mixed or direct.`);
+      }
+      const out: ZoneConfig = { name, type, circuit };
+      for (const k of ['control', 'valve', 'temperature'] as const) {
+        const v = str(z[k]);
+        if (v) out[k] = v;
+      }
+      return out;
+    });
+  } else {
+    // Legacy shape: emitters.underfloor names + entities.zones / zone_temps lists, emitters.fan_coils names.
+    const nNames = Array.isArray(obj(r.emitters).underfloor) ? obj(r.emitters).underfloor.length : 0;
+    const nValves = Array.isArray(ent.zones) ? ent.zones.length : 0;
+    if (nValves !== nNames) {
+      throw new Error(
+        `Heat Pump 3D Card: ${nNames} underfloor zone names but ${nValves} zone entities — they must match.`,
+      );
+    }
+    const nTemps = Array.isArray(ent.zone_temps) ? ent.zone_temps.length : 0;
+    if (nTemps && nTemps !== nNames) {
+      throw new Error(
+        `Heat Pump 3D Card: ${nNames} underfloor zones but ${nTemps} zone temperature entities — they must match.`,
+      );
+    }
+    zones = legacyZones(r);
+    const dropped = legacyFanCoilsDropped(r);
+    if (dropped > 0 && zones.length <= MAX_ZONES) {
+      console.warn(`Heat Pump 3D Card: at most ${MAX_ZONES} zones — dropped ${dropped} fan coil${dropped === 1 ? '' : 's'} from the legacy emitters.fan_coils list.`);
+    }
+  }
+  if (zones.length > MAX_ZONES) {
+    throw new Error(`Heat Pump 3D Card: at most ${MAX_ZONES} zones (got ${zones.length}).`);
   }
 
-  const zone_temps: string[] = Array.isArray(ent.zone_temps) ? ent.zone_temps.map(String) : [];
-  if (zone_temps.length && zone_temps.length !== underfloor.length) {
-    throw new Error(
-      `Heat Pump 3D Card: ${underfloor.length} underfloor zones but ${zone_temps.length} zone temperature entities — they must match.`,
-    );
-  }
+  const direct = obj(obj(r.circuits).direct);
 
   const rawStats: unknown[] = Array.isArray(r.statistics) ? r.statistics : [];
   if (rawStats.length > MAX_STATISTICS) {
@@ -97,11 +169,15 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
     mixing_valve: r.mixing_valve === true,
     secondary_pump: r.secondary_pump !== false && r.template === 'buffered',
-    emitters: { underfloor, fan_coils },
-    entities: {
-      ...Object.fromEntries(ROLES.filter((k) => typeof ent[k] === 'string' && ent[k]).map((k) => [k, ent[k] as string])),
-      zones, zone_temps,
+    zones,
+    circuits: {
+      direct: {
+        ...(str(direct.pump) ? { pump: str(direct.pump) } : {}),
+        running_above: typeof direct.running_above === 'number' ? direct.running_above : 20,
+        ...(str(direct.flow_temp) ? { flow_temp: str(direct.flow_temp) } : {}),
+      },
     },
+    entities: Object.fromEntries(ROLES.filter((k) => typeof ent[k] === 'string' && ent[k]).map((k) => [k, ent[k] as string])),
     statistics,
     rules: {
       compressor_on: thr(rules.compressor_on, 'power', 300),

@@ -69,4 +69,4 @@ jobs:
             exit 0
           fi
           gh release create "$version" dist/heat-pump-3d-card.js \
-            --target "$GITHUB_SHA" --title "$version" --generate-notes
+            --target "$GITHUB_SHA" --title "$version" --generate-notes --latest

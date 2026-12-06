@@ -25,8 +25,8 @@ describe('review minors', () => {
   it('null_heat_hides_unit', async () => {
     const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; updateComplete: Promise<unknown> };
     hud.state = {
-      mode: 'idle', compressor: false, primaryFlow: false, diverter: null, secondaryFlow: false, zones: [], stats: [],
-      temps: { outdoor: null, flow: null, ret: null, dhwTop: null, dhwBottom: null, bufTop: null, bufBottom: null },
+      mode: 'idle', compressor: false, primaryFlow: false, diverter: null, secondaryFlow: false, directFlow: null, zones: [], stats: [],
+      temps: { outdoor: null, flow: null, ret: null, dhwTop: null, dhwBottom: null, bufTop: null, bufBottom: null, direct: null },
       kpi: { heatKw: null, cop: null, powerKw: null }, reasons: {},
     };
     document.body.appendChild(hud);

@@ -35,7 +35,7 @@ function axisAligned(d: Vector3): Vector3 {
 }
 
 /** Drops duplicate points and merges collinear legs. */
-function simplify(pts: Vector3[]): Vector3[] {
+export function simplify(pts: Vector3[]): Vector3[] {
   const out: Vector3[] = [];
   for (const p of pts) {
     if (out.length && out[out.length - 1].distanceTo(p) < 1e-9) continue;

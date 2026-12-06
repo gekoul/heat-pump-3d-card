@@ -1,6 +1,6 @@
 # Heat Pump 3D Card
 
-A Home Assistant dashboard card that shows a heat-pump installation as an interactive 3D cutaway. The buffered split-system layout shows the outdoor and indoor units, hot-water cylinder, buffer tank, valves, pumps and underfloor zones. Engineer view shows the readings and rules behind the animation.
+A Home Assistant dashboard card that shows a heat-pump installation as an interactive 3D cutaway. The buffered split-system layout shows the outdoor and indoor units, hot-water cylinder, buffer tank, valves, pumps and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation.
 
 ## Install through HACS or Home Assistant Marketplace
 
@@ -22,9 +22,11 @@ unit:
   kind: split
 secondary_pump: true
 mixing_valve: true
-emitters:
-  underfloor:
-    - Ground floor
+zones:
+  - name: Ground floor
+    type: underfloor
+    circuit: mixed
+    valve: binary_sensor.ground_floor_valve
 entities:
   power: sensor.heat_pump_power
   duty: sensor.heat_pump_mode
@@ -33,8 +35,6 @@ entities:
   dhw_top: sensor.hot_water_temperature
   buffer_top: sensor.buffer_temperature
   secondary_pump_power: sensor.heating_circulator_power
-  zones:
-    - binary_sensor.ground_floor_valve
 rules:
   diverter:
     entity: duty
@@ -42,7 +42,7 @@ rules:
       - DHW
 ```
 
-Set `dhw_when` to the state your mode sensor reports during a hot-water charge. The order of `entities.zones` matches the order of `emitters.underfloor`. This release supports the buffered split-system layout shown above.
+Set `dhw_when` to the state your mode sensor reports during a hot-water charge. This release supports the buffered split-system layout shown above.
 
 ## License
 

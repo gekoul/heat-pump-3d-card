@@ -1,6 +1,7 @@
 /** Dev harness: George's plant config with sample states. Not shipped. */
 (globalThis as { HP3D_ASSET_BASE?: string }).HP3D_ASSET_BASE = '/assets/';
 import '../src/heat-pump-3d-card';
+import '../src/editor/editor';
 import type { HomeAssistant } from '../src/types';
 
 const E = {
@@ -18,71 +19,184 @@ const E = {
 };
 const ZONES = ['binary_sensor.attic_valve', 'binary_sensor.bedrooms_valve', 'binary_sensor.ground_floor_valve', 'binary_sensor.living_room_valve'];
 const TEMPS = ['sensor.attic_temperature', 'sensor.bedrooms_temperature', 'sensor.ground_floor_temperature', 'sensor.living_room_temperature'];
+const UFH_NAMES = ['Attic', 'Bedrooms', 'Ground floor', 'Living room'];
+/** Direct (unmixed) circuit: its own pump (power sensor) and flow temperature. */
+const DIRECT = { pump: 'sensor.direct_pump_power', flow_temp: 'sensor.direct_flow_temp' };
+const RAD = 'climate.kitchen_radiator';
+const FC = 'climate.lounge_fan_coil', FC_VALVE = 'switch.lounge_fan_coil_valve', FC_FAN = 'fan.lounge_fan_coil';
 
-const config = {
+const STATISTICS = [
+  { entity: 'sensor.heat_pump_energy_today', name: 'Electricity today' },
+  { entity: 'sensor.heat_pump_heat_today', name: 'Heat produced today' },
+  { entity: 'sensor.heat_pump_space_cop_today', name: 'Space COP today' },
+  { entity: 'sensor.heat_pump_space_heat_today', name: 'Space heating today' },
+  { entity: 'sensor.heat_pump_dhw_heat_today', name: 'Hot water today' },
+  { entity: 'sensor.heat_pump_runtime_today', name: 'Runtime today' },
+];
+const plant = {
   type: 'custom:heat-pump-3d-card',
   template: 'buffered',
   secondary_pump: true,
   mixing_valve: true,
   dhw: { litres: 300, immersion: true },
   buffer: { litres: 500 },
-  emitters: { underfloor: ['Attic', 'Bedrooms', 'Ground floor', 'Living room'] },
-  entities: { ...E, zones: ZONES, zone_temps: TEMPS },
+  entities: { ...E },
   // Daily values only (George, 2026-12-01). Outside temperature stays on the outdoor unit, not on the floor.
-  statistics: [
-    { entity: 'sensor.heat_pump_energy_today', name: 'Electricity today' },
-    { entity: 'sensor.heat_pump_heat_today', name: 'Heat produced today' },
-    { entity: 'sensor.heat_pump_space_cop_today', name: 'Space COP today' },
-    { entity: 'sensor.heat_pump_space_heat_today', name: 'Space heating today' },
-    { entity: 'sensor.heat_pump_dhw_heat_today', name: 'Hot water today' },
-    { entity: 'sensor.heat_pump_runtime_today', name: 'Runtime today' },
-  ],
+  statistics: STATISTICS,
 };
+const ufh = (i: number) => ({ name: UFH_NAMES[i], type: 'underfloor', control: ZONES[i], temperature: TEMPS[i] });
+
+/** Default: 2 underfloor zones (mixed) + 1 radiator and 1 fan coil (direct, own pump). */
+const config = {
+  ...plant,
+  zones: [ufh(0), ufh(1),
+    { name: 'Kitchen', type: 'radiator', control: RAD },
+    { name: 'Lounge', type: 'fan_coil', control: FC, valve: FC_VALVE }],
+  circuits: { direct: DIRECT },
+};
+/** Fan coil driven by a `fan.*` entity with no valve: water flows whenever the direct pump runs. */
+const valvelessConfig = { ...config, zones: [ufh(0), ufh(1), config.zones[2], { name: 'Lounge', type: 'fan_coil', control: FC_FAN }] };
+/** No underfloor at all: the mixer, Wilo and mixed manifold are not drawn. */
+const radiatorHouseConfig = {
+  ...plant,
+  zones: [
+    { name: 'Kitchen', type: 'radiator', control: RAD },
+    { name: 'Bedroom', type: 'radiator', control: 'climate.bedroom_radiator' },
+    { name: 'Lounge', type: 'fan_coil', control: FC, valve: FC_VALVE },
+  ],
+  circuits: { direct: DIRECT },
+};
+/** The pre-zones shape: emitters.underfloor names + entities.zones valves (+ a fan coil list). No direct pump configured. */
+const legacyConfig = {
+  ...plant,
+  emitters: { underfloor: UFH_NAMES, fan_coils: ['Office'] },
+  entities: { ...E, zones: ZONES, zone_temps: TEMPS },
+};
+/** All 8 tiles: 4 underfloor (mixed), 2 radiators + 2 fan coils (direct). */
+const eightConfig = {
+  ...plant,
+  zones: [ufh(0), ufh(1), ufh(2), ufh(3),
+    { name: 'Kitchen', type: 'radiator', control: RAD },
+    { name: 'Bedroom', type: 'radiator', control: 'climate.bedroom_radiator' },
+    { name: 'Lounge', type: 'fan_coil', control: FC, valve: FC_VALVE },
+    { name: 'Office', type: 'fan_coil', control: FC_FAN }],
+  circuits: { direct: DIRECT },
+};
+
 const STATS: Row[] = [
   ['sensor.heat_pump_energy_today', '12.46', 'kWh'], ['sensor.heat_pump_heat_today', '38.9', 'kWh'],
   ['sensor.heat_pump_space_cop_today', '3.21'], ['sensor.heat_pump_space_heat_today', '31.2', 'kWh'],
   ['sensor.heat_pump_dhw_heat_today', '7.7', 'kWh'], ['sensor.heat_pump_runtime_today', '7.4', 'h'],
 ];
 
-type Row = [string, string, string?];
+/** [entity_id, state, unit?, extra attributes?] */
+type Row = [string, string, string?, Record<string, unknown>?];
 const common = (o: Partial<Record<string, string>>): Row[] => [
   [E.outdoor_temp, o.out ?? '6.2', '°C'], [E.flow_temp, o.flow ?? '34.1', '°C'], [E.return_temp, o.ret ?? '30.6', '°C'],
   [E.dhw_top, o.dhwT ?? '46.2', '°C'], [E.dhw_bottom, o.dhwB ?? '39.0', '°C'],
   [E.buffer_top, o.bufT ?? '33.4', '°C'], [E.buffer_bottom, o.bufB ?? '29.8', '°C'],
-];
-const zones = (z: string[]): Row[] => [
-  ...ZONES.map((id, i) => [id, z[i]] as Row),
-  ...TEMPS.map((id, i) => [id, ['18.6', '21.2', '20.4', '21.8'][i], '°C'] as Row),
+  [DIRECT.flow_temp, o.direct ?? '41.5', '°C'],
   ...STATS,
 ];
-const SCENES: Record<string, Row[]> = {
-  heating: [[E.duty, 'Heating'], [E.power, '1620', 'W'], [E.secondary_pump_power, '36', 'W'], [E.heat_output, '5.3', 'kW'],
-    ...common({}), ...zones(['off', 'on', 'off', 'on'])],
-  'DHW charge': [[E.duty, 'DHW'], [E.power, '2400', 'W'], [E.secondary_pump_power, '34', 'W'], [E.heat_output, '6.1', 'kW'],
-    ...common({ flow: '47.8', ret: '43.9', dhwT: '44.8', dhwB: '41.2', bufT: '32.9', bufB: '29.5' }), ...zones(['off', 'on', 'off', 'off'])],
-  idle: [[E.duty, 'Idle'], [E.power, '19', 'W'], [E.secondary_pump_power, '3', 'W'], [E.heat_output, '0', 'kW'],
-    ...common({ flow: '31.0', ret: '30.9' }), ...zones(['off', 'on', 'off', 'off'])],
-  'zone open, Wilo idle': [[E.duty, 'Heating'], [E.power, '1500', 'W'], [E.secondary_pump_power, '5', 'W'], [E.heat_output, '4.9', 'kW'],
-    ...common({}), ...zones(['on', 'on', 'off', 'off'])],
-  'sensor dropout': [[E.duty, 'Heating'], [E.power, 'unavailable'], [E.secondary_pump_power, '36', 'W'], [E.heat_output, 'unavailable'],
-    ...common({ out: 'unavailable', dhwT: 'unavailable' }), ...zones(['off', 'on', 'off', 'on'])],
+/** Underfloor valves (binary sensors) + room temperatures. */
+const ufhRows = (z: string[]): Row[] => [
+  ...ZONES.map((id, i) => [id, z[i] ?? 'off'] as Row),
+  ...TEMPS.map((id, i) => [id, ['18.6', '21.2', '20.4', '21.8'][i], '°C'] as Row),
+];
+/** A thermostat: hvac_action heating / cooling / fan / idle / off. */
+const climate = (id: string, action: string, temp: string, fan_mode?: string): Row =>
+  [id, action === 'off' ? 'off' : action === 'cooling' ? 'cool' : action === 'fan' ? 'fan_only' : 'heat', undefined,
+    { hvac_action: action, current_temperature: Number(temp), ...(fan_mode ? { fan_mode } : {}) }];
+const pump = (w: string): Row => [DIRECT.pump, w, 'W'];
+/** Rows for the default config's two direct zones. */
+const direct = (rad: string, fc: string, valve: string, fan_mode = 'medium'): Row[] =>
+  [climate(RAD, rad, '20.8'), climate(FC, fc, '22.1', fan_mode), [FC_VALVE, valve]];
+const plantRows = (duty: string, power: string, wilo: string, heat: string): Row[] =>
+  [[E.duty, duty], [E.power, power, 'W'], [E.secondary_pump_power, wilo, 'W'], [E.heat_output, heat, 'kW']];
+
+interface Sample { rows: Row[]; config?: object }
+const SCENES: Record<string, Sample> = {
+  heating: { rows: [...plantRows('Heating', '1620', '36', '5.3'), ...common({}), ...ufhRows(['off', 'on']),
+    pump('35'), ...direct('heating', 'heating', 'on')] },
+  // the direct pump keeps running while the heat pump charges the cylinder (its pipes move, the mixed ones don't)
+  'DHW charge': { rows: [...plantRows('DHW', '2400', '34', '6.1'),
+    ...common({ flow: '47.8', ret: '43.9', dhwT: '44.8', dhwB: '41.2', bufT: '32.9', bufB: '29.5' }), ...ufhRows(['off', 'on']),
+    pump('35'), ...direct('heating', 'idle', 'off')] },
+  idle: { rows: [...plantRows('Idle', '19', '3', '0'), ...common({ flow: '31.0', ret: '30.9' }), ...ufhRows(['off', 'on']),
+    pump('2'), ...direct('idle', 'idle', 'off')] },
+  'zone open, Wilo idle': { rows: [...plantRows('Heating', '1500', '5', '4.9'), ...common({}), ...ufhRows(['on', 'on']),
+    pump('3'), ...direct('idle', 'idle', 'off')] },
+  'sensor dropout': { rows: [[E.duty, 'Heating'], [E.power, 'unavailable'], [E.secondary_pump_power, '36', 'W'], [E.heat_output, 'unavailable'],
+    ...common({ out: 'unavailable', dhwT: 'unavailable', direct: 'unavailable' }), ...ufhRows(['off', 'on']),
+    pump('35'), ...direct('heating', 'heating', 'on')] },
+  'radiator heating': { rows: [...plantRows('Heating', '1450', '4', '4.2'), ...common({ direct: '44.0' }), ...ufhRows(['off', 'off']),
+    pump('35'), ...direct('heating', 'idle', 'off')] },
+  'fan coil cooling high': { rows: [...plantRows('Cooling', '1300', '4', '3.8'),
+    ...common({ flow: '11.8', ret: '15.9', bufT: '12.4', bufB: '14.9', direct: '12.1' }), ...ufhRows(['off', 'off']),
+    pump('35'), ...direct('off', 'cooling', 'on', 'high')] },
+  'fan only': { rows: [...plantRows('Idle', '19', '3', '0'), ...common({ flow: '31.0', ret: '30.9' }), ...ufhRows(['off', 'off']),
+    pump('3'), ...direct('idle', 'fan', 'off', 'medium')] },
+  'valveless fan coil': { config: valvelessConfig, rows: [...plantRows('Heating', '1450', '4', '4.2'), ...common({}), ...ufhRows(['off', 'off']),
+    pump('35'), climate(RAD, 'idle', '20.8'), [FC_FAN, 'on', undefined, { percentage: 60 }]] },
+  'direct pump no data': { rows: [...plantRows('Heating', '1620', '36', '5.3'), ...common({}), ...ufhRows(['off', 'on']),
+    [DIRECT.pump, 'unavailable'], ...direct('heating', 'heating', 'on')] },
+  'radiator house': { config: radiatorHouseConfig, rows: [...plantRows('Heating', '1500', '0', '4.6'), ...common({ direct: '47.2' }),
+    pump('38'), climate(RAD, 'heating', '20.8'), climate('climate.bedroom_radiator', 'idle', '19.9'), climate(FC, 'heating', '21.6', 'low'), [FC_VALVE, 'on']] },
+  'legacy config': { config: legacyConfig, rows: [...plantRows('Heating', '1620', '36', '5.3'), ...common({}), ...ufhRows(['off', 'on', 'off', 'on'])] },
+  'eight zones': { config: eightConfig, rows: [...plantRows('Heating', '1700', '36', '5.6'), ...common({}), ...ufhRows(['on', 'off', 'on', 'off']),
+    pump('35'), climate(RAD, 'heating', '20.8'), climate('climate.bedroom_radiator', 'idle', '19.9'),
+    climate(FC, 'heating', '21.6', 'high'), [FC_VALVE, 'on'], [FC_FAN, 'on', undefined, { percentage: 40 }]] },
 };
 
 const toHass = (rows: Row[]): HomeAssistant => ({
-  states: Object.fromEntries(rows.map(([id, state, unit]) => [id, { entity_id: id, state, attributes: unit ? { unit_of_measurement: unit } : {} }])),
+  states: Object.fromEntries(rows.map(([id, state, unit, attrs]) =>
+    [id, { entity_id: id, state, attributes: { ...(unit ? { unit_of_measurement: unit } : {}), ...attrs } }])),
 });
 
 const card = document.getElementById('card') as HTMLElement & { setConfig(c: unknown): void; hass: HomeAssistant };
+let current: object = config;
 card.setConfig(config);
 const bar = document.getElementById('bar')!;
-for (const name of Object.keys(SCENES)) {
+for (const [name, sample] of Object.entries(SCENES)) {
   const b = document.createElement('button');
   b.textContent = name;
   b.onclick = () => {
     bar.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
     b.classList.add('on');
-    card.hass = toHass(SCENES[name]);
+    const c = sample.config ?? config;
+    if (c !== current) { current = c; card.setConfig(c); }
+    card.hass = toHass(sample.rows);
   };
   bar.appendChild(b);
 }
 (bar.firstChild as HTMLButtonElement).click();
+
+// ---- Editor preview: "show editor" mounts the visual editor in a 500 px box (HA's dialog width) beside the card.
+// Edits re-render the card, as in HA: config-changed → card.setConfig + editor.setConfig.
+const editorBox = document.getElementById('editor-box')!;
+type EditorEl = HTMLElement & { setConfig(c: unknown): void; hass?: HomeAssistant };
+let editor: EditorEl | undefined;
+const toggle = document.createElement('button');
+toggle.className = 'tool';
+toggle.textContent = 'show editor';
+toggle.onclick = () => {
+  if (!editor) {
+    editor = document.createElement('heat-pump-3d-card-editor') as EditorEl;
+    editor.addEventListener('config-changed', (e) => {
+      const next = (e as CustomEvent).detail.config;
+      editor!.setConfig(next);
+      try { current = next; card.setConfig(next); } catch (err) { console.warn(err); }
+    });
+    editorBox.appendChild(editor);
+  }
+  editor.setConfig(current);
+  editor.hass = card.hass;
+  editorBox.hidden = !editorBox.hidden;
+  toggle.textContent = editorBox.hidden ? 'show editor' : 'hide editor';
+  toggle.classList.toggle('on', !editorBox.hidden);
+};
+bar.appendChild(toggle);
+// Scene buttons swap the config: keep an open editor in step.
+bar.addEventListener('click', (e) => {
+  if (editor && e.target !== toggle && (e.target as HTMLElement).tagName === 'BUTTON') { editor.setConfig(current); editor.hass = card.hass; }
+});

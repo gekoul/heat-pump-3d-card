@@ -9,12 +9,20 @@
     .bar { display: flex; gap: 8px; padding: 12px 16px; align-items: center; flex-wrap: wrap; }
     .bar button { background: #151b28; color: #cfd8ea; border: 1px solid #2a3448; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
     .bar button.on { background: #e9eef8; color: #0a0e18; }
-    .wrap { max-width: 1280px; margin: 0 auto; padding: 0 16px 24px; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 0 16px 24px; display: flex; gap: 16px; align-items: flex-start; }
+    .wrap > heat-pump-3d-card { flex: 1 1 auto; min-width: 0; }
+    .bar button.tool { margin-left: auto; border-style: dashed; }
+    /* Editor preview: the width of HA's card-editor dialog, with HA-like theme variables. */
+    #editor-box { box-sizing: border-box; flex: none; width: 500px; max-height: calc(100vh - 80px); overflow-y: auto; padding: 8px 16px 16px;
+      background: #1c1c1c; border: 1px solid #2a3448; border-radius: 12px;
+      --primary-color: #03a9f4; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b;
+      --divider-color: rgba(225, 225, 225, 0.12); --text-primary-color: #fff; color: var(--primary-text-color); }
+    #editor-box[hidden] { display: none; }
   </style>
 </head>
 <body>
   <div class="bar" id="bar"></div>
-  <div class="wrap"><heat-pump-3d-card id="card"></heat-pump-3d-card></div>
+  <div class="wrap"><heat-pump-3d-card id="card"></heat-pump-3d-card><div id="editor-box" hidden></div></div>
   <script type="module" src="./main.ts"></script>
 </body>
 </html>

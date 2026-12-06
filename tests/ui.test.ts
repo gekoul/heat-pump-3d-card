@@ -13,10 +13,10 @@ import type { PlantState } from '../src/state/derive';
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 const STATE: PlantState = {
-  mode: 'heating', compressor: true, primaryFlow: true, diverter: 'heating', secondaryFlow: true,
-  zones: [{ name: 'Attic', open: false, heating: false, temp: null }, { name: 'Bedrooms', open: true, heating: true, temp: 21 }],
+  mode: 'heating', compressor: true, primaryFlow: true, diverter: 'heating', secondaryFlow: true, directFlow: null,
+  zones: [{ name: 'Attic', type: 'underfloor', circuit: 'mixed', demand: false, flowing: false, fan: null, temp: null, label: 'off' }, { name: 'Bedrooms', type: 'underfloor', circuit: 'mixed', demand: true, flowing: true, fan: null, temp: 21, label: 'heating' }],
   stats: [],
-  temps: { outdoor: 6.2, flow: 34.1, ret: 30.6, dhwTop: null, dhwBottom: 39, bufTop: 33.4, bufBottom: 29.8 },
+  temps: { outdoor: 6.2, flow: 34.1, ret: 30.6, dhwTop: null, dhwBottom: 39, bufTop: 33.4, bufBottom: 29.8, direct: null },
   kpi: { heatKw: 5.3, cop: null, powerKw: 1.62 },
   reasons: { compressor: 'power 1620 W > 300 W', mode: 'duty = Heating' },
 };
@@ -37,6 +37,40 @@ describe('ui', () => {
     pickCb!('dhw');
     expect(seen).toEqual(['binary_sensor.bedrooms_valve', 'sensor.boiler_top']);
     card.remove();
+  });
+
+  it('pick_zone_without_control_falls_back_to_temperature', async () => {
+    const card = document.createElement('heat-pump-3d-card') as HTMLElement & { setConfig(c: unknown): void };
+    card.setConfig({
+      template: 'buffered',
+      zones: [{ name: 'Kitchen', type: 'radiator', temperature: 'sensor.kitchen_temp' }, { name: 'Hall', type: 'radiator' }],
+    });
+    document.body.appendChild(card);
+    await settle();
+    const seen: string[] = [];
+    card.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    pickCb!('zone_0');
+    pickCb!('zone_1');
+    expect(seen).toEqual(['sensor.kitchen_temp']);
+    card.remove();
+  });
+
+  it('engineer_zone_rows_keyed_by_index_show_names', async () => {
+    const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; engineer: boolean; updateComplete: Promise<unknown> };
+    hud.state = {
+      ...STATE,
+      zones: [{ ...STATE.zones[0], name: 'Room' }, { ...STATE.zones[1], name: 'Room' }],
+      reasons: { ...STATE.reasons, 'zone:0': 'reason-zero', 'zone:1': 'reason-one' },
+    };
+    hud.engineer = true;
+    document.body.appendChild(hud);
+    await hud.updateComplete;
+    const rows = [...hud.shadowRoot!.querySelectorAll('.row')].map((r) => r.textContent!.replace(/\s+/g, ' ').trim());
+    expect(rows.some((r) => r.startsWith('Room') && r.includes('reason-zero'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('Room') && r.includes('reason-one'))).toBe(true);
+    // index keys are not listed again as generic reason rows
+    expect(rows.some((r) => r.startsWith('zone:'))).toBe(false);
+    hud.remove();
   });
 
   it('hud_shows_dash_for_null', async () => {

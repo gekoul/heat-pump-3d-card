@@ -103,14 +103,14 @@ describe('deriveState', () => {
   it('zone_open_but_wilo_idle_no_heat', () => {
     const s = deriveState(cfg(), withOverrides([[E.secondary_pump_power, '5', 'W']]));
     expect(s.secondaryFlow).toBe(false);
-    expect(s.zones[1].open).toBe(true);
-    expect(s.zones[1].heating).toBe(false);
+    expect(s.zones[1].demand).toBe(true);
+    expect(s.zones[1].flowing).toBe(false);
   });
 
   it('zone_open_and_wilo_running_heats', () => {
     const s = deriveState(cfg(), withOverrides([]));
-    expect(s.zones[1].heating).toBe(true);
-    expect(s.zones[0].heating).toBe(false);
+    expect(s.zones[1].flowing).toBe(true);
+    expect(s.zones[0].flowing).toBe(false);
   });
 
   it('cooling_without_duty', () => {
@@ -159,5 +159,101 @@ describe('deriveState', () => {
   it('reasons_present', () => {
     const s = deriveState(cfg(), withOverrides([]));
     expect(s.reasons.compressor).toBe('power 1620 W > 300 W');
+  });
+
+  describe('circuits and per-zone flow', () => {
+    const P = 'sensor.direct_pump';
+    const st = (id: string, state: string, attributes: Record<string, unknown> = {}) => [id, { entity_id: id, state, attributes }] as const;
+    const mk = (extra: (readonly [string, { entity_id: string; state: string; attributes: Record<string, unknown> }])[], extraBase: S[] = []) => {
+      const h = withOverrides(extraBase);
+      for (const [id, v] of extra) h.states[id] = v;
+      return h;
+    };
+    const W = { unit_of_measurement: 'W' };
+    const dcfg = (zone: Record<string, unknown>, pump: string | undefined = P) => validateConfig({
+      template: 'buffered', secondary_pump: true, entities: E,
+      zones: [{ name: 'K', type: 'radiator', circuit: 'direct', ...zone }],
+      circuits: { direct: { ...(pump ? { pump } : {}), running_above: 20 } },
+    });
+    const heatingClimate = st('climate.k', 'heat', { hvac_action: 'heating', current_temperature: 21.4 });
+
+    it('radiator_on_direct_flows_with_direct_pump', () => {
+      const s = deriveState(dcfg({ control: 'climate.k' }), mk([heatingClimate, st(P, '35', W)]));
+      expect(s.zones[0].flowing).toBe(true);
+      expect(s.directFlow).toBe(true);
+    });
+    it('direct_pump_off_no_flow', () => {
+      const s = deriveState(dcfg({ control: 'climate.k' }), mk([heatingClimate, st(P, '5', W)]));
+      expect(s.zones[0].flowing).toBe(false);
+      expect(s.zones[0].label).toBe('calling');
+    });
+    it('direct_flows_while_heating_hot_water', () => {
+      const s = deriveState(dcfg({ control: 'climate.k' }), mk([heatingClimate, st(P, '35', W)], [[E.duty, 'DHW']]));
+      expect(s.mode).toBe('dhw');
+      expect(s.directFlow).toBe(true);
+      expect(s.zones[0].flowing).toBe(true);
+    });
+    it('direct_pump_missing_is_no_data', () => {
+      const s = deriveState(dcfg({ control: 'climate.k' }, undefined), mk([heatingClimate]));
+      expect(s.directFlow).toBeNull();
+      expect(s.zones[0].flowing).toBe(false);
+      expect(s.reasons.direct).toContain('no data');
+    });
+    it('direct_flow_temperature', () => {
+      const c = validateConfig({
+        template: 'buffered', secondary_pump: true, entities: E,
+        zones: [{ name: 'K', type: 'radiator', control: 'climate.k' }],
+        circuits: { direct: { pump: P, flow_temp: 'sensor.direct_flow' } },
+      });
+      expect(deriveState(c, mk([heatingClimate, st(P, '35', W), st('sensor.direct_flow', '52.4', { unit_of_measurement: '°C' })])).temps.direct).toBe(52.4);
+      expect(deriveState(dcfg({ control: 'climate.k' }), mk([heatingClimate])).temps.direct).toBeNull();
+    });
+    it('direct_pump_on_off_entity', () => {
+      const s = deriveState(dcfg({ control: 'climate.k' }, 'switch.p'), mk([heatingClimate, st('switch.p', 'on')]));
+      expect(s.directFlow).toBe(true);
+    });
+    it('valveless_fan_coil_flows_with_pump', () => {
+      const s = deriveState(dcfg({ type: 'fan_coil', control: 'fan.f' }), mk([st('fan.f', 'on', { percentage: 50 }), st(P, '35', W)]));
+      expect(s.zones[0].flowing).toBe(true);
+      expect(s.zones[0].fan).toBe(0.5);
+    });
+    it('fan_coil_valve_closed_fan_only', () => {
+      const s = deriveState(dcfg({ type: 'fan_coil', control: 'fan.f', valve: 'switch.v' }),
+        mk([st('fan.f', 'on', { percentage: 50 }), st('switch.v', 'off'), st(P, '35', W)]));
+      expect(s.zones[0].flowing).toBe(false);
+      expect(s.zones[0].label).toBe('fan only');
+    });
+    it('underfloor_on_mixed_unchanged', () => {
+      const c = validateConfig({
+        template: 'buffered', secondary_pump: true, entities: E,
+        zones: [{ name: 'Bed', type: 'underfloor', circuit: 'mixed', control: ZONES[1] }],
+      });
+      expect(deriveState(c, withOverrides([])).zones[0].flowing).toBe(true);
+    });
+    it('empty_control_is_no_data', () => {
+      const c = validateConfig({ template: 'buffered', entities: E, zones: [{ name: 'K', type: 'radiator' }] });
+      const s = deriveState(c, withOverrides([]));
+      expect(s.zones[0].demand).toBeNull();
+      expect(s.zones[0].flowing).toBe(false);
+      expect(s.zones[0].label).toBe('no data');
+    });
+    it('thermostat_temperature_used_when_no_sensor', () => {
+      const s = deriveState(dcfg({ control: 'climate.k' }), mk([heatingClimate, st(P, '35', W)]));
+      expect(s.zones[0].temp).toBe(21.4);
+    });
+    it('climate_as_temperature_entity', () => {
+      const c = validateConfig({
+        template: 'buffered', secondary_pump: true, entities: E,
+        zones: [{ name: 'GF', type: 'underfloor', circuit: 'mixed', control: 'binary_sensor.v', temperature: 'climate.gf' }],
+      });
+      const s = deriveState(c, mk([st('binary_sensor.v', 'on'), st('climate.gf', 'heat', { current_temperature: 20.8 })]));
+      expect(s.zones[0].temp).toBe(20.8);
+    });
+    it('cooling_label', () => {
+      const s = deriveState(dcfg({ type: 'fan_coil', control: 'fan.f' }),
+        mk([st('fan.f', 'on', { percentage: 50 }), st(P, '35', W)], [[E.duty, 'Cooling']]));
+      expect(s.zones[0].flowing).toBe(true);
+      expect(s.zones[0].label).toBe('cooling');
+    });
   });
 });
