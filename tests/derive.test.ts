@@ -132,6 +132,8 @@ describe('deriveState', () => {
     const noHeat = { ...E, heat_output: undefined };
     const s = deriveState(cfg({ rules: { flow_rate_lpm: 36 } }, noHeat), withOverrides([]));
     expect(s.kpi.heatKw).toBeCloseTo(8.79, 1);
+    expect(s.kpi.heatEstimated).toBe(true);
+    expect(s.kpi.cop).toBeNull();
     expect(deriveState(cfg({}, noHeat), withOverrides([])).kpi.heatKw).toBeNull();
   });
 
@@ -253,7 +255,60 @@ describe('deriveState', () => {
       const s = deriveState(dcfg({ type: 'fan_coil', control: 'fan.f' }),
         mk([st('fan.f', 'on', { percentage: 50 }), st(P, '35', W)], [[E.duty, 'Cooling']]));
       expect(s.zones[0].flowing).toBe(true);
-      expect(s.zones[0].label).toBe('cooling');
+      expect(s.zones[0].label).toBe('estimated flow');
     });
+  });
+});
+
+
+describe('telemetry confidence', () => {
+  it('keeps an unrecognised duty from choosing a hydraulic route', () => {
+    const s = deriveState(cfg({ secondary_pump: false }), withOverrides([[E.duty, 'vendor_special_mode']]));
+    expect(s.primaryFlow).toBe(true);
+    expect(s.diverter).toBeNull();
+    expect(s.zones[1].label).toBe('calling');
+  });
+
+  it('uses valve feedback ahead of duty and leaves a moving valve unresolved', () => {
+    const valve = 'valve.diverter';
+    const c = cfg({}, { ...E, diverter: valve });
+    expect(deriveState(c, withOverrides([[valve, 'open']])).diverter).toBe('dhw');
+    expect(deriveState(c, withOverrides([[valve, 'opening']])).diverter).toBeNull();
+  });
+
+  it('uses a configured DHW duty value and honours an explicitly stopped primary pump', () => {
+    const pump = 'binary_sensor.primary_pump';
+    const c = cfg({ rules: { diverter: { entity: 'duty', dhw_when: ['Cylinder charge'] } } }, { ...E, primary_pump: pump });
+    const s = deriveState(c, withOverrides([[E.duty, 'CYLINDER CHARGE'], [pump, 'off']]));
+    expect(s).toMatchObject({ mode: 'dhw', diverter: 'dhw', primaryFlow: false });
+  });
+
+  it('recognises defrost and retains signed thermal transfer without reporting heating COP', () => {
+    const defrost = 'binary_sensor.defrost';
+    const s = deriveState(cfg({ rules: { flow_rate_lpm: 24 } }, { ...E, heat_output: undefined, defrost }),
+      withOverrides([[defrost, 'on'], [E.flow_temp, '25', '°C'], [E.return_temp, '30', '°C']]));
+    expect(s.mode).toBe('defrost');
+    expect(s.kpi.heatKw).toBeCloseTo(-8.37, 2);
+    expect(s.kpi.cop).toBeNull();
+  });
+
+  it('separates compressor and auxiliary state from the electricity meter', () => {
+    const running = 'binary_sensor.compressor';
+    const auxiliary = 'binary_sensor.backup_heater';
+    const c = cfg({}, { ...E, compressor_running: running, auxiliary_heat: auxiliary });
+    const s = deriveState(c, withOverrides([[running, 'off'], [auxiliary, 'on']]));
+    expect(s.mode).toBe('auxiliary');
+    expect(s.compressor).toBe(false);
+    expect(s.kpi).toMatchObject({ powerKw: 1.62, cop: null });
+    expect(deriveState(c, withOverrides([[E.power, '12', 'kWh']])).kpi.powerKw).toBeNull();
+  });
+
+  it('distinguishes device COP from a ratio calculated using mapped meters', () => {
+    const cop = 'sensor.device_cop';
+    const c = cfg({}, { ...E, cop });
+    expect(deriveState(c, withOverrides([[cop, '4.1']])).kpi).toMatchObject({ cop: 4.1, copReported: true });
+    const kpi = deriveState(c, withOverrides([[cop, '4.1', 'kWh']])).kpi;
+    expect(kpi.copReported).toBe(false);
+    expect(kpi.cop).toBeCloseTo(3.27, 2);
   });
 });

@@ -91,6 +91,10 @@ circuits:
 
 Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still work. The card turns them into zones.
 
+## COP and sensor setup
+
+See the [COP monitoring guide](docs/cop-monitoring.md) for what to map in Home Assistant and which meters support live or period COP.
+
 ## License
 
 MIT. The 3D models are original. See [ASSETS.md](ASSETS.md) for asset provenance.

@@ -119,11 +119,14 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
     ] },
     { title: 'What it is doing', fields: [
       ent('duty', 'Duty / mode sensor', ['sensor', 'select', 'input_select']),
-      ent('diverter', '3-way valve state (if no duty sensor)', ['binary_sensor', 'switch', 'sensor']),
+      ent('diverter', '3-way valve feedback (optional)', ['binary_sensor', 'switch', 'sensor', 'valve']),
+      ent('compressor_running', 'Compressor running signal (optional)', ['binary_sensor', 'switch', 'sensor']),
+      ent('defrost', 'Defrost active (optional)', ['binary_sensor', 'switch', 'sensor']),
+      ent('auxiliary_heat', 'Auxiliary heat active (optional)', ['binary_sensor', 'switch', 'sensor']),
       ent('primary_pump', 'Primary pump (optional)', ['binary_sensor', 'switch', 'sensor']),
       num('compressor_w', 'Compressor is on above (W)', ['rules', 'compressor_on', 'above'], 0, 5000, 10),
       { field: { name: 'dhw_values', label: 'Duty values that mean hot water (comma separated)', selector: { text: {} } }, path: ['rules', 'diverter', 'dhw_when'], list: true },
-      num('flow_rate_lpm', 'Primary flow rate (L/min, optional — for heat output)', ['rules', 'flow_rate_lpm'], 0, 200, 1),
+      num('flow_rate_lpm', 'Fixed primary flow (L/min, optional estimate)', ['rules', 'flow_rate_lpm'], 0, 200, 1),
     ] },
   ],
   tanks: [

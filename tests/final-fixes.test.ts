@@ -44,7 +44,7 @@ describe('1. truthful valveless fan-coil labels', () => {
   });
   it('fan_running_with_flow_is_heating', () => {
     const s = deriveState(coil({ control: 'fan.f' }), hass([...running, ['fan.f', 'on', { percentage: 50 }]]));
-    expect(s.zones[0].label).toBe('heating');
+    expect(s.zones[0].label).toBe('estimated flow');
   });
   it('fan_coil_chip_inactive_when_fan_idle_even_if_water_moves', () => {
     const z: ZoneState = { name: 'K', type: 'fan_coil', circuit: 'direct', demand: false, flowing: true, fan: 0, temp: null, label: 'off' };
@@ -92,7 +92,7 @@ describe('3. v0.1.0 sensor.* zone entities', () => {
     expect(c.zones[0]).toMatchObject({ type: 'underfloor', circuit: 'mixed', control: 'sensor.attic_valve' });
     const s = deriveState(c, hass([...running, ['sensor.attic_valve', 'open']]));
     expect(s.zones[0].flowing).toBe(true);
-    expect(s.zones[0].label).toBe('heating');
+    expect(s.zones[0].label).toBe('estimated flow');
   });
 });
 

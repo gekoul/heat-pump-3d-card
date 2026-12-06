@@ -614,7 +614,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     dirty = true;
     const primary = s.primaryFlow === true;
     const toDhw = primary && s.diverter === 'dhw';
-    const toHeat = primary && s.diverter !== 'dhw';
+    const toHeat = primary && s.diverter === 'heating';
     const on: Record<string, boolean> = {
       ...circuitFlowOn(s),
       ref_liquid: s.compressor === true, ref_gas: s.compressor === true,
@@ -667,7 +667,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // --- loop ---------------------------------------------------------------------------
   const clock = new THREE.Clock();
-  let raf = 0, fanSpeed = 0, dhwRise = 0, running = true;
+  let raf = 0, fanSpeed = 0, running = true;
   // Two independent conditions: scrolled into view AND the tab is visible.
   let onScreen = true, tabVisible = document.visibilityState !== 'hidden';
   dirty = true;
@@ -699,16 +699,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     for (const f of fans) f.rotation.z -= fanSpeed * dt;
     if (impeller && s?.secondaryFlow) impeller.rotation.z -= dt * 9;
     if (directImpeller && s?.directFlow) directImpeller.rotation.z -= dt * 9;
-    const dhwRising = s?.mode === 'dhw';
     if (s) {
-      // quantised to 1 % so the colour buffer is re-uploaded only when the layer visibly moves
-      dhwRise = dhwRising ? (dhwRise + dt / 14) % 1 : 0;
-      const thermo = dhwRising ? Math.round((0.25 + 0.6 * dhwRise) * 100) / 100 : 0.55;
-      paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, thermo);
+      paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, 0.55);
       paintWater(waterBuf, s.temps.bufTop, s.temps.bufBottom, 0.5);
     }
     const controlsMoving = controls.update();
-    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, dhwRising, fansSpinning, dirty })) return;
+    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, fansSpinning, dirty })) return;
     dirty = false;
     composer.render();
     labelRenderer.render(scene, camera);

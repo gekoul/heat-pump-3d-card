@@ -1,6 +1,6 @@
 import { needsFrame } from '../src/scene/frame-policy';
 
-const IDLE = { anyFlow: false, fanSpeed: 0, controlsMoving: false, dhwRising: false, dirty: false, fansSpinning: false };
+const IDLE = { anyFlow: false, fanSpeed: 0, controlsMoving: false, dirty: false, fansSpinning: false };
 
 describe('frame policy', () => {
   it('idle_scene_renders_nothing', () => {
@@ -10,7 +10,6 @@ describe('frame policy', () => {
   it('each_trigger_renders', () => {
     expect(needsFrame({ ...IDLE, anyFlow: true })).toBe(true);
     expect(needsFrame({ ...IDLE, controlsMoving: true })).toBe(true);
-    expect(needsFrame({ ...IDLE, dhwRising: true })).toBe(true);
     expect(needsFrame({ ...IDLE, dirty: true })).toBe(true);
     expect(needsFrame({ ...IDLE, fanSpeed: 12 })).toBe(true);
   });

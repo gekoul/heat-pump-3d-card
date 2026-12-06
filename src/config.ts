@@ -6,6 +6,7 @@ export const MAX_STATISTICS = 8;
 /** Every single-entity sensor role the card understands (the editor offers one picker per role). */
 export const ROLES = [
   'outdoor_temp', 'flow_temp', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
+  'compressor_running', 'defrost', 'auxiliary_heat',
   'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
@@ -186,7 +187,8 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
         entity: typeof div.entity === 'string' ? div.entity : 'duty',
         dhw_when: Array.isArray(div.dhw_when) ? div.dhw_when.map(String) : ['DHW'],
       },
-      flow_rate_lpm: typeof rules.flow_rate_lpm === 'number' ? rules.flow_rate_lpm : undefined,
+      flow_rate_lpm: typeof rules.flow_rate_lpm === 'number' && Number.isFinite(rules.flow_rate_lpm) && rules.flow_rate_lpm > 0
+        ? rules.flow_rate_lpm : undefined,
     },
   };
 }

@@ -1,6 +1,6 @@
 import type { HomeAssistant } from '../types';
 
-export type NumberKind = 'power_w' | 'temp_c';
+export type NumberKind = 'power_w' | 'temp_c' | 'unitless';
 
 /** Strict numeric parse: rejects '', 'unavailable', 'unknown', '23,5', '12abc'. */
 function parseStrict(s: string): number | null {
@@ -18,14 +18,15 @@ export function readNumber(hass: HomeAssistant, entityId: string | undefined, ki
   const n = parseStrict(e.state);
   if (n === null) return null;
   const unit = (e.attributes.unit_of_measurement ?? '').trim();
+  if (kind === 'unitless') return unit === '' ? n : null;
   if (kind === 'power_w') {
     if (unit === 'kW') return n * 1000;
     if (unit === 'MW') return n * 1_000_000;
-    return n;
+    return unit === '' || unit === 'W' ? n : null;
   }
   if (unit === '°F' || unit === 'F') return ((n - 32) * 5) / 9;
   if (unit === 'K') return n - 273.15;
-  return n;
+  return unit === '' || unit === '°C' || unit === 'C' ? n : null;
 }
 
 /** Reads an on/off style entity. Numeric states count as on when > 0. Null when unknown. */
@@ -35,8 +36,8 @@ export function readOnOff(hass: HomeAssistant, entityId: string | undefined): bo
   if (!e) return null;
   const s = e.state.trim().toLowerCase();
   // Valve/pump positions only. HVAC modes like "heat"/"heating" (climate entities) say nothing about a valve.
-  if (['on', 'open', 'opening', 'true'].includes(s)) return true;
-  if (['off', 'closed', 'closing', 'false'].includes(s)) return false;
+  if (['on', 'open', 'true'].includes(s)) return true;
+  if (['off', 'closed', 'false'].includes(s)) return false;
   const n = parseStrict(s);
   return n === null ? null : n > 0;
 }
