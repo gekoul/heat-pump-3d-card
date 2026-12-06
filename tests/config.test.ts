@@ -85,3 +85,9 @@ describe('validateConfig', () => {
     expect(c.zones).toEqual([{ name: 'A', type: 'underfloor', circuit: 'mixed', control: 'binary_sensor.a' }]);
   });
 });
+
+it('keeps the existing four-port default and accepts tee-connected buffer layouts', () => {
+  expect(validateConfig({ template: 'separated' }).separator).toBe('buffer');
+  expect(validateConfig({ template: 'separated', separator: 'buffer_2' }).separator).toBe('buffer_2');
+  expect(validateConfig({ template: 'separated', separator: 'buffer_3' }).separator).toBe('buffer_3');
+});

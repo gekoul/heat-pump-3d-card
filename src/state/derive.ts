@@ -1,9 +1,10 @@
-import type { Circuit, HeatPumpCardConfig, RoleName, ZoneType } from '../config';
+import { isSchematicTemplate, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
+import { readPeriodCop, type PeriodCop } from './efficiency';
 import { readControl } from './control';
 import { readNumber, readOnOff, readStat, readText } from './read';
 
-export type Mode = 'heating' | 'cooling' | 'dhw' | 'circulating' | 'idle' | 'unknown';
+export type Mode = 'heating' | 'cooling' | 'dhw' | 'circulating' | 'defrost' | 'auxiliary' | 'idle' | 'unknown';
 
 export interface ZoneState {
   name: string;
@@ -26,12 +27,15 @@ export interface PlantState {
   zones: ZoneState[];
   stats: { name: string; value: number | null; unit: string; text: string | null }[];
   temps: {
-    outdoor: number | null; flow: number | null; ret: number | null;
+    outdoor: number | null; flow: number | null; target?: number | null; ret: number | null;
     dhwTop: number | null; dhwBottom: number | null; bufTop: number | null; bufBottom: number | null;
     /** Direct circuit flow temperature (`circuits.direct.flow_temp`). */
     direct: number | null;
   };
-  kpi: { heatKw: number | null; cop: number | null; powerKw: number | null };
+  kpi: { heatKw: number | null; heatEstimated?: boolean; copReported?: boolean; cop: number | null; powerKw: number | null };
+  boiler?: { running: boolean | null; pump: boolean | null; supply: number | null; ret: number | null;
+    fuelKwh: number | null; electricityKw: number | null };
+  efficiency?: { periods: PeriodCop[]; scope?: string; defrost: HeatPumpCardConfig['efficiency']['defrost'] };
   reasons: Record<string, string>;
 }
 
@@ -42,7 +46,7 @@ const DT_SIGN_BAND = 0.8;
 
 const DUTY_MODE: Record<string, Mode> = {
   heating: 'heating', buffer: 'heating', circulating: 'circulating',
-  cooling: 'cooling', dhw: 'dhw', idle: 'idle', off: 'idle',
+  cooling: 'cooling', defrost: 'defrost', defrosting: 'defrost', 'auxiliary heat': 'auxiliary', dhw: 'dhw', idle: 'idle', off: 'idle',
 };
 
 /** Resolves a rule's `entity` (a role name like 'power', or a literal entity id). */
@@ -52,12 +56,25 @@ function resolve(cfg: HeatPumpCardConfig, roleOrId: string): string | undefined 
 
 export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): PlantState {
   const e = cfg.entities;
+  const hasHeatPump = cfg.source !== 'boiler';
+  const allowHeatPumpCop = hasHeatPump && (cfg.source !== 'hybrid' || cfg.efficiency.heat_pump_only);
+  const boilerElectricity = readNumber(hass, e.boiler_electricity, 'power_w');
+  const boilerFuel = readNumber(hass, e.boiler_fuel_energy, 'energy_kwh');
+  const boiler = cfg.source === 'heat_pump' ? undefined : {
+    running: readOnOff(hass, e.boiler_running),
+    pump: readOnOff(hass, e.boiler_pump),
+    supply: readNumber(hass, e.boiler_supply, 'temp_c'),
+    ret: readNumber(hass, e.boiler_return, 'temp_c'),
+    fuelKwh: boilerFuel !== null && boilerFuel >= 0 ? boilerFuel : null,
+    electricityKw: boilerElectricity !== null && boilerElectricity >= 0 ? boilerElectricity / 1000 : null,
+  };
   const reasons: Record<string, string> = {};
 
   const temps = {
     outdoor: readNumber(hass, e.outdoor_temp, 'temp_c'),
-    flow: readNumber(hass, e.flow_temp, 'temp_c'),
-    ret: readNumber(hass, e.return_temp, 'temp_c'),
+    flow: hasHeatPump ? readNumber(hass, e.flow_temp, 'temp_c') : boiler?.supply ?? null,
+    target: readNumber(hass, e.flow_target, 'temp_c'),
+    ret: hasHeatPump ? readNumber(hass, e.return_temp, 'temp_c') : boiler?.ret ?? null,
     dhwTop: readNumber(hass, e.dhw_top, 'temp_c'),
     dhwBottom: readNumber(hass, e.dhw_bottom, 'temp_c'),
     bufTop: readNumber(hass, e.buffer_top, 'temp_c'),
@@ -65,53 +82,73 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     direct: readNumber(hass, cfg.circuits.direct.flow_temp, 'temp_c'),
   };
 
-  // Compressor: threshold on power.
+  // Electrical input and compressor state can come from independent entities.
+  const powerW = hasHeatPump ? readNumber(hass, e.power, 'power_w') : null;
   const cr = cfg.rules.compressor_on;
-  const powerW = readNumber(hass, resolve(cfg, cr.entity), 'power_w');
-  const compressor = powerW === null ? null : powerW > cr.above;
-  reasons.compressor = powerW === null
-    ? 'power: no data'
-    : `power ${Math.round(powerW)} W ${compressor ? '>' : '≤'} ${cr.above} W`;
+  const compressorW = readNumber(hass, resolve(cfg, cr.entity), 'power_w');
+  const compressorSignal = readOnOff(hass, e.compressor_running);
+  const compressor = hasHeatPump ? compressorSignal ?? (compressorW === null ? null : compressorW > cr.above) : null;
+  reasons.compressor = compressorSignal !== null
+    ? 'compressor signal: ' + (compressorSignal ? 'running' : 'off')
+    : compressorW === null ? 'compressor: no data'
+    : 'power ' + Math.round(compressorW) + ' W ' + (compressor ? '>' : '≤') + ' ' + cr.above + ' W';
 
-  // Duty / diverter.
-  const dutyRaw = readText(hass, resolve(cfg, cfg.rules.diverter.entity));
-  const dutyMode = dutyRaw ? DUTY_MODE[dutyRaw.toLowerCase()] : undefined;
+  const dutyRaw = readText(hass, e.duty ?? resolve(cfg, cfg.rules.diverter.entity));
+  const dutyKey = dutyRaw?.toLowerCase();
+  const dhwValues = cfg.rules.diverter.dhw_when.map((value) => value.trim().toLowerCase());
+  const dutyMode = dutyKey && dhwValues.includes(dutyKey) ? 'dhw'
+    : dutyKey && Object.hasOwn(DUTY_MODE, dutyKey) ? DUTY_MODE[dutyKey] : undefined;
 
-  // Primary circuit moves when the compressor runs, a primary-pump entity says so, or the duty sensor
-  // reports the pump circulating on its own (compressor off).
   const primaryPump = readOnOff(hass, e.primary_pump);
-  const circulating = dutyMode === 'circulating';
-  const primaryFlow = compressor === true || primaryPump === true || circulating ? true
-    : compressor === null && primaryPump === null ? null : false;
-  if (circulating && compressor !== true) reasons.primary = `duty = ${dutyRaw} → pump circulating`;
-  let diverter: PlantState['diverter'] = null;
-  if (dutyRaw) {
-    diverter = cfg.rules.diverter.dhw_when.some((v) => v.toLowerCase() === dutyRaw.toLowerCase()) ? 'dhw' : 'heating';
-    reasons.diverter = `${cfg.rules.diverter.entity} = ${dutyRaw}`;
-  } else {
-    const d = readOnOff(hass, e.diverter);
-    diverter = d === null ? null : d ? 'dhw' : 'heating';
-    reasons.diverter = d === null ? 'diverter: no data' : `diverter entity ${d ? 'on → DHW' : 'off → heating'}`;
-  }
+  const flowLpm = readNumber(hass, e.primary_flow_rate, 'flow_lpm');
+  const measuredFlow = flowLpm !== null && flowLpm >= 0 ? flowLpm : null;
+  const primaryFlow = hasHeatPump
+    ? measuredFlow !== null ? measuredFlow > 0 : primaryPump ?? (dutyMode === 'circulating' ? true : compressor)
+    : boiler?.pump ?? null;
+  reasons.primary = !hasHeatPump ? boiler?.pump == null ? 'boiler pump: no data' : 'boiler pump activity signal'
+    : measuredFlow !== null ? 'measured ' + measuredFlow.toFixed(1) + ' L/min'
+    : primaryPump !== null ? 'primary pump signal'
+    : dutyMode === 'circulating' ? 'inferred from circulating mode'
+    : compressor !== null ? 'inferred from compressor state' : 'no flow data';
 
-  // Mode.
+  const position = readOnOff(hass, e.diverter);
+  const routeDuty = readText(hass, resolve(cfg, cfg.rules.diverter.entity))?.toLowerCase();
+  const dutyRoute = routeDuty && dhwValues.includes(routeDuty) ? 'dhw'
+    : routeDuty === 'dhw' ? 'dhw'
+    : routeDuty === 'heating' || routeDuty === 'buffer' || routeDuty === 'cooling' ? 'heating' : null;
+  const singlePrimaryRoute = isSchematicTemplate(cfg.template) && !cfg.dhw.enabled;
+  const diverter: PlantState['diverter'] = singlePrimaryRoute ? 'heating' : e.diverter
+    ? (position === null ? null : position ? 'dhw' : 'heating')
+    : dutyRoute;
+  reasons.diverter = singlePrimaryRoute ? 'single space-heating route' : diverter === null ? 'route unknown'
+    : (e.diverter ? 'valve feedback → ' : 'inferred from duty → ') + diverter;
+
+  const dt = temps.flow !== null && temps.ret !== null ? temps.flow - temps.ret : null;
   let mode: Mode;
-  if (dutyMode) {
+  if (hasHeatPump && (readOnOff(hass, e.defrost) === true || dutyMode === 'defrost')) {
+    mode = 'defrost';
+    reasons.mode = 'defrost signal or duty';
+  } else if (readOnOff(hass, e.auxiliary_heat) === true || dutyMode === 'auxiliary') {
+    mode = 'auxiliary';
+    reasons.mode = 'auxiliary heat signal or duty';
+  } else if (dutyMode) {
     mode = dutyMode;
-    reasons.mode = `duty = ${dutyRaw}`;
+    reasons.mode = 'duty = ' + dutyRaw;
+  } else if (!hasHeatPump && boiler?.running === true && diverter !== null) {
+    mode = diverter === 'dhw' ? 'dhw' : 'heating';
+    reasons.mode = 'boiler running signal and active route';
   } else if (compressor === true && diverter === 'dhw') {
     mode = 'dhw';
-    reasons.mode = 'compressor on, diverter → DHW';
-  } else if (compressor === true) {
-    const dt = temps.flow !== null && temps.ret !== null ? temps.flow - temps.ret : null;
-    mode = dt !== null && dt < -DT_SIGN_BAND ? 'cooling' : 'heating';
-    reasons.mode = dt === null ? 'compressor on' : `compressor on, flow−return ${dt.toFixed(1)} K`;
+    reasons.mode = 'inferred from compressor and DHW route';
+  } else if (compressor === true && dt !== null && Math.abs(dt) > DT_SIGN_BAND) {
+    mode = dt < 0 ? 'cooling' : 'heating';
+    reasons.mode = 'inferred from compressor and flow−return ' + dt.toFixed(1) + ' K';
   } else if (compressor === false) {
-    mode = 'idle';
-    reasons.mode = 'compressor off';
+    mode = primaryFlow === true ? 'circulating' : 'idle';
+    reasons.mode = primaryFlow === true ? 'primary pump on, compressor off' : 'compressor off';
   } else {
     mode = 'unknown';
-    reasons.mode = 'no usable inputs';
+    reasons.mode = dutyRaw ? 'unmapped duty = ' + dutyRaw : 'no usable mode inputs';
   }
 
   // Secondary circuit.
@@ -119,13 +156,17 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   if (cfg.secondary_pump) {
     const sr = cfg.rules.secondary_running;
     const w = readNumber(hass, resolve(cfg, sr.entity), 'power_w');
-    secondaryFlow = w === null ? null : w > sr.above;
-    reasons.secondary = w === null ? 'secondary pump: no data'
+    const running = readOnOff(hass, e.secondary_pump_running);
+    secondaryFlow = running ?? (w === null ? null : w > sr.above);
+    reasons.secondary = running !== null ? 'secondary pump activity signal'
+      : w === null ? 'secondary pump: no data'
       : `secondary pump ${Math.round(w)} W ${secondaryFlow ? '>' : '≤'} ${sr.above} W`;
   }
 
   // Direct circuit pump: a power sensor (W/kW/MW) over a threshold, or an on/off entity.
-  const usesDirect = cfg.zones.some((z) => z.circuit === 'direct');
+  const directPlant = cfg.template === 'direct';
+  const usesDirect = !directPlant && (cfg.zones.some((z) => z.circuit === 'direct')
+    || (cfg.template === 'separated' && !!cfg.circuits.direct.pump));
   let directFlow: boolean | null = null;
   if (usesDirect) {
     const dr = cfg.circuits.direct;
@@ -140,13 +181,14 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     }
   }
 
-  // Zones: flow only when the zone calls for it AND water is really moving through its circuit.
-  const mixedMoving = cfg.secondary_pump
+  // Pump and zone signals can support an inference about flow.
+  const mixedMoving = cfg.secondary_pump || cfg.template === 'separated'
     ? secondaryFlow === true
-    : primaryFlow === true && diverter !== 'dhw';
+    : primaryFlow === true && diverter === 'heating';
   const zones: ZoneState[] = cfg.zones.map((z, i) => {
     const ctl = readControl(hass, z.control);
-    const moving = z.circuit === 'direct' ? directFlow === true : mixedMoving;
+    const moving = directPlant ? primaryFlow === true && diverter === 'heating'
+      : z.circuit === 'direct' ? directFlow === true : mixedMoving;
     const valve = z.type === 'fan_coil' && z.valve ? readOnOff(hass, z.valve) : null;
     const flowing = z.type === 'fan_coil'
       ? (z.valve ? valve === true : true) && moving
@@ -154,7 +196,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     const temp = z.temperature
       ? (z.temperature.startsWith('climate.') ? readControl(hass, z.temperature).temp : readNumber(hass, z.temperature, 'temp_c'))
       : ctl.temp;
-    const delivering = mode === 'cooling' ? 'cooling' : 'heating';
+    const delivering = 'estimated flow';
     // Fan coils: the label follows the fan, not the pipes. A valveless coil has water moving whenever its circuit
     // runs, but it only heats/cools the room while its fan turns.
     const label = z.type === 'fan_coil'
@@ -178,23 +220,39 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   });
 
   // KPIs.
-  const powerKw = powerW === null ? null : powerW / 1000;
+  const powerKw = powerW === null || powerW < 0 ? null : powerW / 1000;
   let heatKw: number | null = null;
+  let heatEstimated = false;
   const heatW = readNumber(hass, e.heat_output, 'power_w');
-  if (heatW !== null) {
+  if (!hasHeatPump) {
+    reasons.heat = 'heat pump not present';
+  } else if (heatW !== null) {
     heatKw = heatW / 1000;
     reasons.heat = 'heat output sensor';
+  } else if (cfg.efficiency.water && measuredFlow !== null && dt !== null) {
+    heatKw = (measuredFlow / 60) * CP_WATER * dt;
+    reasons.heat = 'measured water flow × supply/return temperature difference';
   } else if (cfg.rules.flow_rate_lpm !== undefined && temps.flow !== null && temps.ret !== null) {
-    heatKw = primaryFlow === true
-      ? Math.abs((cfg.rules.flow_rate_lpm / 60) * CP_WATER * (temps.flow - temps.ret))
-      : 0;
-    reasons.heat = `${cfg.rules.flow_rate_lpm} L/min × ΔT`;
+    if (primaryFlow !== null) {
+      heatKw = primaryFlow ? (cfg.rules.flow_rate_lpm / 60) * CP_WATER * (temps.flow - temps.ret) : 0;
+      heatEstimated = true;
+    }
+    reasons.heat = `estimated from fixed ${cfg.rules.flow_rate_lpm} L/min × ΔT`;
   }
-  const copEntity = readNumber(hass, e.cop, 'temp_c'); // unitless: no conversion applies
-  const cop = copEntity !== null ? copEntity
-    : heatKw !== null && powerKw !== null && heatKw > 0 && powerKw > 0 ? heatKw / powerKw : null;
-  reasons.cop = copEntity !== null ? 'COP sensor' : cop !== null ? 'heat ÷ power' : 'needs heat and power';
-  reasons.power = powerW === null ? 'power: no data' : `${cr.entity} sensor`;
+  const reportedCop = readNumber(hass, e.cop, 'unitless');
+  const copReported = reportedCop !== null && reportedCop > 0;
+  const cop = !allowHeatPumpCop || mode === 'defrost' || mode === 'cooling' || mode === 'auxiliary' ? null
+    : copReported ? reportedCop
+    : !heatEstimated && heatKw !== null && powerKw !== null && heatKw > 0 && powerKw > 0 ? heatKw / powerKw : null;
+  reasons.cop = cop === null ? 'needs valid heating COP or measured heat and electric power for heating'
+    : copReported ? 'device-reported COP' : 'measured heat ÷ electrical input';
+  reasons.power = powerKw === null ? 'power: no data' : 'electricity sensor ' + e.power;
 
-  return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps, kpi: { heatKw, cop, powerKw }, reasons };
+  const { scope, defrost } = cfg.efficiency;
+  const periods = hasHeatPump ? readPeriodCop(cfg.efficiency, hass) : [];
+  const efficiency = { periods: allowHeatPumpCop ? periods : periods.map((reading) => ({
+    ...reading, cop: null, detail: 'Confirm dedicated heat-pump metering in the Efficiency tab',
+  })), scope, defrost };
+  return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps,
+    kpi: { heatKw, heatEstimated, copReported, cop, powerKw }, boiler, efficiency, reasons };
 }

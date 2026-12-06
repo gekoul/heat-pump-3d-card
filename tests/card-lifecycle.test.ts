@@ -16,6 +16,7 @@ function fakeEngine() {
   const e = {
     apply: vi.fn(),
     onPick: vi.fn(),
+    resetView: vi.fn(),
     dispose: vi.fn(() => live.delete(e)),
   };
   live.add(e);
@@ -106,6 +107,66 @@ describe('card lifecycle', () => {
     await card.updateComplete;
     expect(createEngine).toHaveBeenCalledTimes(2);
     expect(card.shadowRoot!.textContent).not.toContain('404');
+    card.remove();
+  });
+
+
+  it('can switch to a live 2D view and back without changing its configuration', async () => {
+    const engine = fakeEngine();
+    createEngine.mockResolvedValueOnce(engine).mockImplementation(async () => fakeEngine());
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig({ ...CONFIG, entities: { ...CONFIG.entities, flow_temp: 'sensor.flow' } });
+    card.hass = { states: { 'sensor.flow': { entity_id: 'sensor.flow', state: '34', attributes: { unit_of_measurement: '°C' } } } };
+    document.body.appendChild(card);
+    await settle();
+    const button = (label: string) => [...card.shadowRoot!.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
+    button('Reset view').click();
+    expect(engine.resetView).toHaveBeenCalledOnce();
+    button('Show 2D').click();
+    await settle();
+    expect(engine.dispose).toHaveBeenCalledOnce();
+    expect(card.shadowRoot?.querySelector('.schematic')).not.toBeNull();
+    expect(card.shadowRoot?.textContent).toContain('34.0 °C');
+    button('Show 3D').click();
+    await settle();
+    expect(createEngine).toHaveBeenCalledTimes(2);
+    expect(card.shadowRoot?.querySelector('.stage')).not.toBeNull();
+    card.remove();
+  });
+
+  it('keeps readings visible when WebGL is lost and allows manual retry', async () => {
+    createEngine.mockImplementation(async () => fakeEngine());
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig(CONFIG);
+    card.hass = hass(1000);
+    document.body.appendChild(card);
+    await settle();
+    createEngine.mock.calls[0][2].onContextLost();
+    await settle();
+    expect(card.shadowRoot?.textContent).toContain('WebGL context was lost.');
+    expect(card.shadowRoot?.textContent).toContain('1.00 kW');
+    expect(card.shadowRoot?.querySelector('.schematic')).not.toBeNull();
+    const retry = [...card.shadowRoot!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Retry 3D')!;
+    retry.click();
+    await settle();
+    expect(createEngine).toHaveBeenCalledTimes(2);
+    expect(card.shadowRoot?.querySelector('.stage')).not.toBeNull();
+    card.remove();
+  });
+
+  it('opens the target supply sensor from the keyboard-accessible equipment list', async () => {
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig({ view: 'status', entities: { flow_target: 'sensor.target' } });
+    card.hass = { states: { 'sensor.target': { entity_id: 'sensor.target', state: '42', attributes: { unit_of_measurement: '°C' } } } };
+    document.body.appendChild(card);
+    await settle();
+    const received = vi.fn();
+    card.addEventListener('hass-more-info', received);
+    const target = card.shadowRoot?.querySelector<HTMLButtonElement>('.equipment button');
+    expect(target?.textContent).toBe('Target supply');
+    expect(card.shadowRoot?.querySelector('.equipment')?.textContent).toContain('42.0 °C');
+    target?.click();
+    expect(received.mock.calls[0][0].detail.entityId).toBe('sensor.target');
     card.remove();
   });
 

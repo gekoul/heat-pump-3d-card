@@ -132,6 +132,8 @@ describe('deriveState', () => {
     const noHeat = { ...E, heat_output: undefined };
     const s = deriveState(cfg({ rules: { flow_rate_lpm: 36 } }, noHeat), withOverrides([]));
     expect(s.kpi.heatKw).toBeCloseTo(8.79, 1);
+    expect(s.kpi.heatEstimated).toBe(true);
+    expect(s.kpi.cop).toBeNull();
     expect(deriveState(cfg({}, noHeat), withOverrides([])).kpi.heatKw).toBeNull();
   });
 
@@ -253,7 +255,199 @@ describe('deriveState', () => {
       const s = deriveState(dcfg({ type: 'fan_coil', control: 'fan.f' }),
         mk([st('fan.f', 'on', { percentage: 50 }), st(P, '35', W)], [[E.duty, 'Cooling']]));
       expect(s.zones[0].flowing).toBe(true);
-      expect(s.zones[0].label).toBe('cooling');
+      expect(s.zones[0].label).toBe('estimated flow');
     });
+  });
+});
+
+
+describe('telemetry confidence', () => {
+  it('keeps an unrecognised duty from choosing a hydraulic route', () => {
+    const s = deriveState(cfg({ secondary_pump: false }), withOverrides([[E.duty, 'vendor_special_mode']]));
+    expect(s.primaryFlow).toBe(true);
+    expect(s.diverter).toBeNull();
+    expect(s.zones[1].label).toBe('calling');
+  });
+
+  it('uses valve feedback ahead of duty and leaves a moving valve unresolved', () => {
+    const valve = 'valve.diverter';
+    const c = cfg({}, { ...E, diverter: valve });
+    expect(deriveState(c, withOverrides([[valve, 'open']])).diverter).toBe('dhw');
+    expect(deriveState(c, withOverrides([[valve, 'opening']])).diverter).toBeNull();
+  });
+
+  it('uses a configured DHW duty value and honours an explicitly stopped primary pump', () => {
+    const pump = 'binary_sensor.primary_pump';
+    const c = cfg({ rules: { diverter: { entity: 'duty', dhw_when: ['Cylinder charge'] } } }, { ...E, primary_pump: pump });
+    const s = deriveState(c, withOverrides([[E.duty, 'CYLINDER CHARGE'], [pump, 'off']]));
+    expect(s).toMatchObject({ mode: 'dhw', diverter: 'dhw', primaryFlow: false });
+  });
+
+  it('recognises defrost and retains signed thermal transfer without reporting heating COP', () => {
+    const defrost = 'binary_sensor.defrost';
+    const s = deriveState(cfg({ rules: { flow_rate_lpm: 24 } }, { ...E, heat_output: undefined, defrost }),
+      withOverrides([[defrost, 'on'], [E.flow_temp, '25', '°C'], [E.return_temp, '30', '°C']]));
+    expect(s.mode).toBe('defrost');
+    expect(s.kpi.heatKw).toBeCloseTo(-8.37, 2);
+    expect(s.kpi.cop).toBeNull();
+  });
+
+  it('separates compressor and auxiliary state from the electricity meter', () => {
+    const running = 'binary_sensor.compressor';
+    const auxiliary = 'binary_sensor.backup_heater';
+    const c = cfg({}, { ...E, compressor_running: running, auxiliary_heat: auxiliary });
+    const s = deriveState(c, withOverrides([[running, 'off'], [auxiliary, 'on']]));
+    expect(s.mode).toBe('auxiliary');
+    expect(s.compressor).toBe(false);
+    expect(s.kpi).toMatchObject({ powerKw: 1.62, cop: null });
+    expect(deriveState(c, withOverrides([[E.power, '12', 'kWh']])).kpi.powerKw).toBeNull();
+  });
+
+  it('distinguishes device COP from a ratio calculated using mapped meters', () => {
+    const cop = 'sensor.device_cop';
+    const c = cfg({}, { ...E, cop });
+    expect(deriveState(c, withOverrides([[cop, '4.1']])).kpi).toMatchObject({ cop: 4.1, copReported: true });
+    const kpi = deriveState(c, withOverrides([[cop, '4.1', 'kWh']])).kpi;
+    expect(kpi.copReported).toBe(false);
+    expect(kpi.cop).toBeCloseTo(3.27, 2);
+  });
+});
+
+describe('direct-to-emitters layout', () => {
+  const runningPump = 'binary_sensor.primary_pump';
+  const zones = [
+    { name: 'Floor', type: 'underfloor', control: ZONES[1] },
+    { name: 'Radiator', type: 'radiator', control: ZONES[3] },
+  ];
+
+  it('uses the same primary pump for every emitter without a secondary pump', () => {
+    const c = cfg({ template: 'direct', zones }, { ...E, duty: undefined, primary_pump: runningPump });
+    const s = deriveState(c, withOverrides([[runningPump, 'on']]));
+    expect(s.diverter).toBe('heating');
+    expect(s.secondaryFlow).toBeNull();
+    expect(s.directFlow).toBeNull();
+    expect(s.zones.map(z => z.flowing)).toEqual([true, true]);
+  });
+
+  it('keeps space heating neutral during cylinder charging or an unknown valve position', () => {
+    const c = cfg({ template: 'direct', dhw: { enabled: true }, zones }, { ...E, primary_pump: runningPump });
+    const charging = deriveState(c, withOverrides([[runningPump, 'on'], [E.duty, 'DHW']]));
+    expect(charging.diverter).toBe('dhw');
+    expect(charging.zones.every(z => !z.flowing)).toBe(true);
+    const unknown = deriveState(c, withOverrides([[runningPump, 'on'], [E.duty, 'unavailable']]));
+    expect(unknown.diverter).toBeNull();
+    expect(unknown.zones.every(z => !z.flowing)).toBe(true);
+  });
+});
+
+describe('hydraulic separation', () => {
+  const primary = 'binary_sensor.primary_pump';
+  const secondary = 'binary_sensor.secondary_pump';
+  const c = cfg({ template: 'separated', dhw: { enabled: true },
+    zones: [{ name: 'Floor', type: 'underfloor', control: ZONES[1] }] },
+    { ...E, primary_pump: primary, secondary_pump_running: secondary });
+
+  it('allows the distribution loop to circulate while the source is off', () => {
+    const s = deriveState(c, withOverrides([[primary, 'off'], [secondary, 'on'], [E.power, '19', 'W'], [E.duty, 'Idle']]));
+    expect(s).toMatchObject({ primaryFlow: false, secondaryFlow: true });
+    expect(s.zones[0].flowing).toBe(true);
+  });
+
+  it('keeps distribution circulation independent during hot-water charging', () => {
+    const s = deriveState(c, withOverrides([[primary, 'on'], [secondary, 'on'], [E.duty, 'DHW']]));
+    expect(s).toMatchObject({ primaryFlow: true, secondaryFlow: true, diverter: 'dhw' });
+    expect(s.zones[0].flowing).toBe(true);
+  });
+
+  it('honours pump feedback ahead of the power estimate and disables primary fallback', () => {
+    const s = deriveState(c, withOverrides([[primary, 'on'], [secondary, 'off']]));
+    expect(s.secondaryFlow).toBe(false);
+    expect(s.zones[0].flowing).toBe(false);
+    const disabled = deriveState({ ...c, secondary_pump: false }, withOverrides([[primary, 'on']]));
+    expect(disabled.zones[0].flowing).toBe(false);
+  });
+});
+
+describe('installer efficiency', () => {
+  const meterConfig = validateConfig({
+    template: 'buffered',
+    efficiency: { scope: 'Whole heat pump', defrost: 'included', periods: {
+      day: { heat: 'sensor.heat_today', electricity: 'sensor.electricity_today' },
+      month: { heat: 'sensor.heat_month' },
+    } },
+  });
+  const meters = () => hass([['sensor.heat_today', '36000', 'Wh'], ['sensor.electricity_today', '12', 'kWh']]);
+
+  it('uses the ratio of matching period totals and reports incomplete pairs', () => {
+    const { efficiency } = deriveState(meterConfig, meters());
+    expect(efficiency).toMatchObject({
+      scope: 'Whole heat pump', defrost: 'included', periods: [
+        { period: 'day', cop: 3, heatKwh: 36, electricityKwh: 12 },
+        { period: 'month', cop: null, detail: 'Select both energy counters' },
+      ],
+    });
+  });
+
+  it('rejects counters with unequal reset times or a zero input', () => {
+    const h = meters();
+    h.states['sensor.heat_today'].attributes.last_reset = '2026-12-06T00:00:00Z';
+    h.states['sensor.electricity_today'].attributes.last_reset = '2026-12-05T00:00:00Z';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0]).toMatchObject({
+      cop: null, detail: 'Meters started their periods at different times',
+    });
+    h.states['sensor.electricity_today'].attributes.last_reset = '2026-12-06T00:00:00+00:00';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0].cop).toBe(3);
+    h.states['sensor.electricity_today'].attributes.status = 'paused';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0].detail).toBe('A meter is paused');
+    delete h.states['sensor.electricity_today'].attributes.status;
+    h.states['sensor.electricity_today'].state = '0';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0].cop).toBeNull();
+  });
+
+  it('uses measured water flow and gives zero flow priority over pump inference', () => {
+    const flow = 'sensor.volume_flow';
+    const c = cfg({ efficiency: { water: true } }, { ...E, heat_output: undefined, primary_flow_rate: flow });
+    const running = deriveState(c, withOverrides([[flow, '1.2', 'm³/h']]));
+    expect(running.kpi.heatKw).toBeCloseTo(4.884, 2);
+    expect(running.kpi.cop).toBeCloseTo(3.015, 2);
+    const stopped = deriveState(c, withOverrides([[flow, '0', 'L/min']]));
+    expect(stopped.primaryFlow).toBe(false);
+    expect(stopped.kpi.heatKw).toBe(0);
+    expect(stopped.kpi.cop).toBeNull();
+    const unknownFluid = deriveState({ ...c, efficiency: { ...c.efficiency, water: false } }, withOverrides([[flow, '20', 'L/min']]));
+    expect(unknownFluid.kpi.heatKw).toBeNull();
+  });
+});
+
+describe('boiler and hybrid sources', () => {
+  const running = 'binary_sensor.boiler';
+  const boilerPump = 'binary_sensor.boiler_pump';
+  const supply = 'sensor.boiler_supply';
+  const fuel = 'sensor.fuel_energy';
+  const secondary = 'binary_sensor.distribution_pump';
+
+  it('uses boiler readings alone in a boiler plant and leaves COP unset', () => {
+    const c = cfg({ template: 'separated', source: 'boiler' }, {
+      ...E, duty: undefined, boiler_running: running, boiler_pump: boilerPump, boiler_supply: supply, boiler_fuel_energy: fuel,
+    });
+    const s = deriveState(c, withOverrides([[running, 'on'], [boilerPump, 'on'], [supply, '62', '°C'], [fuel, '30', 'kWh']]));
+    expect(s).toMatchObject({ mode: 'heating', compressor: null, primaryFlow: true, boiler: { running: true, pump: true, fuelKwh: 30 } });
+    expect(s.temps.flow).toBe(62);
+    expect(s.kpi).toMatchObject({ powerKw: null, heatKw: null, cop: null });
+  });
+
+  it('supports independent boiler activity and requires a dedicated COP meter declaration', () => {
+    const c = cfg({ template: 'separated', source: 'hybrid', dhw: { enabled: true }, efficiency: { periods: {
+      day: { heat: 'sensor.heat_today', electricity: 'sensor.electricity_today' },
+    } } }, { ...E, boiler_running: running, boiler_pump: boilerPump, secondary_pump_running: secondary });
+    const h = withOverrides([[running, 'on'], [boilerPump, 'on'], [secondary, 'on'],
+      ['sensor.heat_today', '36', 'kWh'], ['sensor.electricity_today', '12', 'kWh']]);
+    const s = deriveState(c, h);
+    expect(s).toMatchObject({ compressor: true, primaryFlow: true, secondaryFlow: true, boiler: { running: true, pump: true } });
+    expect(s.kpi.cop).toBeNull();
+    expect(s.efficiency?.periods[0].cop).toBeNull();
+    const dedicated = deriveState({ ...c, efficiency: { ...c.efficiency, heat_pump_only: true } }, h);
+    expect(dedicated.kpi.cop).toBeCloseTo(3.27, 2);
+    expect(dedicated.efficiency?.periods[0].cop).toBe(3);
   });
 });

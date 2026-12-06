@@ -57,7 +57,7 @@ Each entry under `zones` is one room tile, up to 8. Every zone takes these keys:
 | `valve` | entity id | Optional. A fan coil's water valve, when it is separate from the fan. |
 | `temperature` | entity id | Optional. Room temperature shown on the tile. |
 
-The direct circuit is set under `circuits.direct`:
+In the buffered layout, the unmixed circuit draws from the buffer through its own pump. Its YAML key is `circuits.direct`:
 
 ```yaml
 circuits:
@@ -90,6 +90,92 @@ circuits:
 ```
 
 Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still work. The card turns them into zones.
+
+## Start with one reading
+
+New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the buffered split-system 3D view or the direct-to-emitters 2D schematic. Existing cards keep their 3D view unless you change the display setting.
+
+## Direct to emitters
+
+In the editor choose **Display → Plant layout**, then **Heat pump → Direct to emitters (2D schematic)**. All zones share the primary circuit. Map **Primary pump** if its status is available. The card can infer circulation from the compressor signal when a pump reading is absent.
+
+In **Tanks**, add an inline volumiser only if it is installed on the shared return. Enable the cylinder option for a hot-water branch fed by a diverter valve. When valve position or duty cannot identify the active branch, the schematic shows it as unknown.
+
+```yaml
+type: custom:heat-pump-3d-card
+view: plant
+template: direct
+unit:
+  kind: monobloc
+inline_volumiser: false
+dhw:
+  enabled: false
+entities:
+  flow_temp: sensor.heat_pump_supply
+  primary_pump: binary_sensor.heat_pump_circulation
+zones:
+  - name: Living room
+    type: radiator
+    control: climate.living_room
+```
+
+## Hydraulically separated systems
+
+Choose **Plant layout → Hydraulically separated (2D schematic)** to show separate source and distribution loops. In **Tanks**, pick the separator that matches your actual connections and enable a diverter-fed cylinder if installed. Tank probes are optional on each buffer layout.
+
+| Tank setting | Connections shown |
+| --- | --- |
+| Four-port buffer (`separator: buffer`) | The source and distribution each have their own tank supply and return ports. |
+| Two-pipe buffer (`separator: buffer_2`) | The source and distribution share both a supply tee and a return tee. |
+| Three-pipe buffer (`separator: buffer_3`) | The supply is shared at a tee. The source and distribution returns connect separately to the lower tank. |
+| Low-loss header (`separator: header`) | Source and distribution connections are on separate sides of the header. Tank temperatures are omitted. |
+
+The diagram shows connections. Pump status can indicate activity on each side, while actual flow direction and heat transfer through the tank remain unspecified. See [Caleffi’s buffer tank piping diagrams](https://www.caleffi.com/en-us/blog/design-details-air-water-heat-pump) for visual references.
+
+Map the source pump in **Heat pump** and the distribution pump in **Circuits**. The mixed circuit accepts a running signal or power sensor. Configure **Unmixed circuit** for a separate pump feeding that branch. The card can show distribution circulation while the heat pump is idle or charges the cylinder. Pump telemetry is used to infer circulation. It does not identify internal flow direction through the separator.
+
+```yaml
+type: custom:heat-pump-3d-card
+view: plant
+template: separated
+separator: buffer
+dhw:
+  enabled: true
+entities:
+  duty: sensor.heat_pump_mode
+  primary_pump: binary_sensor.heat_pump_circulation
+  secondary_pump_running: binary_sensor.distribution_pump
+  buffer_top: sensor.buffer_top
+  buffer_bottom: sensor.buffer_bottom
+zones:
+  - name: Ground floor
+    type: underfloor
+    control: climate.ground_floor
+```
+
+## Boiler and parallel hybrid
+
+Choose **Plant layout → Hydraulically separated**, then choose **Boiler** or **Parallel hybrid** under **Heat source**. This 2D layout shows a boiler feeding the heating side of the separator. In a hybrid, both heat sources can be active, and the optional hot-water cylinder is on the heat-pump diverter branch. A boiler-only cylinder can use the configured boiler diverter. Systems that pipe the boiler and heat pump in series or use the boiler for hybrid hot-water production need a different schematic.
+
+Map a boiler running signal and an optional boiler circulator signal. Boiler supply, return, fuel energy (Wh or kWh) and electric power are optional. If the boiler is electric, map its electrical power and leave the fuel counter blank. The card reports these inputs separately. It exposes no equipment control actions.
+
+For hybrid heat-pump COP, enable **COP meters cover the heat pump alone** under **Efficiency** after confirming the heat and electricity readings exclude the boiler and its output. A shared heat meter downstream of both sources cannot isolate heat-pump COP while both sources contribute.
+
+[Examples of parallel heat sources and separated systems](https://www.caleffi.com/en-us/blog/design-details-air-water-heat-pump)
+
+## Everyday and installer views
+
+Select **Show 2D** on the buffered 3D card for a live schematic. Use **Show 3D** to return, or **Reset view** to reset the 3D camera after orbiting. The card switches to the live schematic if the 3D renderer fails. **Retry 3D** is available from the fallback. The 3D scene respects the browser's reduced-motion preference and uses static flow highlights in that mode.
+
+Open **Equipment details** to inspect mapped readings and open their native Home Assistant entity dialogs. Add a **Target supply temperature** sensor in the **Heat pump** tab to see the target alongside actual supply and return readings.
+
+## Editor field help
+
+Select **?** next to an entity field for an explanation of what it measures and which Home Assistant reading to choose. For example, **Return water temperature** is the water coming back into the heat pump. **Supply water temperature** is the water leaving it.
+
+## COP and sensor setup
+
+See the [COP monitoring guide](docs/cop-monitoring.md) for what to map in Home Assistant and which meters support live or period COP.
 
 ## License
 

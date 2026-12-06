@@ -1,11 +1,33 @@
-export type TemplateId = 'buffered' | 'direct' | 'heating_only';
-export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only'];
+export type TemplateId = 'buffered' | 'direct' | 'heating_only' | 'separated';
+export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only', 'separated'];
+export const isSchematicTemplate = (template?: TemplateId) => template === 'direct' || template === 'separated';
+export const SEPARATOR_LABELS = {
+  buffer: 'Four-port buffer',
+  buffer_2: 'Two-pipe buffer',
+  buffer_3: 'Three-pipe buffer',
+  header: 'Low-loss header',
+} as const;
+export type Separator = keyof typeof SEPARATOR_LABELS;
+export const SEPARATORS = Object.keys(SEPARATOR_LABELS) as Separator[];
+export const COP_PERIODS = ['day', 'month', 'season'] as const;
+export type CopPeriod = typeof COP_PERIODS[number];
+export const COP_PERIOD_LABELS: Record<CopPeriod, string> = { day: 'Today', month: 'This month', season: 'Season' };
+
+interface EnergyPair {
+  heat?: string;
+  electricity?: string;
+}
+
+export const HEAT_SOURCES = ['heat_pump', 'boiler', 'hybrid'] as const;
+export type HeatSource = typeof HEAT_SOURCES[number];
 export const MAX_ZONES = 8;
 export const MAX_STATISTICS = 8;
 
 /** Every single-entity sensor role the card understands (the editor offers one picker per role). */
 export const ROLES = [
-  'outdoor_temp', 'flow_temp', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
+  'outdoor_temp', 'flow_temp', 'flow_target', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
+  'compressor_running', 'defrost', 'auxiliary_heat', 'secondary_pump_running',
+  'primary_flow_rate', 'boiler_running', 'boiler_pump', 'boiler_supply', 'boiler_return', 'boiler_fuel_energy', 'boiler_electricity',
   'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
@@ -30,10 +52,21 @@ export interface ThresholdRule { entity: string; above: number }
 export interface HeatPumpCardConfig {
   type?: string;
   template: TemplateId;
+  view: 'status' | 'plant';
   preset: string;
   unit: { kind: 'split' | 'monobloc' };
-  dhw: { litres: number; immersion: boolean };
+  dhw: { litres: number; immersion: boolean; enabled: boolean };
   buffer: { litres: number };
+  inline_volumiser: boolean;
+  separator: Separator;
+  source: HeatSource;
+  efficiency: {
+    scope?: string;
+    defrost: 'included' | 'excluded' | 'unknown';
+    water: boolean;
+    heat_pump_only: boolean;
+    periods: Partial<Record<CopPeriod, EnergyPair>>;
+  };
   mixing_valve: boolean;
   secondary_pump: boolean;
   /** Heat emitters, one entry per zone (max 8). Legacy `emitters`/`entities.zones` lists are migrated into this. */
@@ -88,7 +121,8 @@ export function legacyFanCoilsDropped(r: Raw): number {
 }
 
 export function validateConfig(raw: unknown): HeatPumpCardConfig {
-  const r = obj(raw);
+  const r = { ...obj(raw) };
+  if (r.view === 'status' && r.template === undefined) r.template = 'buffered';
   if (!r.template) throw new Error('Heat Pump 3D Card: "template" is required.');
   if (!TEMPLATES.includes(r.template)) {
     throw new Error(`Heat Pump 3D Card: unknown template "${r.template}". Use one of: ${TEMPLATES.join(', ')}.`);
@@ -159,16 +193,38 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     return { entity: typeof o.entity === 'string' ? o.entity : entity, above: typeof o.above === 'number' ? o.above : above };
   };
   const div = obj(rules.diverter);
+  const efficiency = obj(r.efficiency);
+  const periods = obj(efficiency.periods);
 
   return {
     type: r.type,
     template: r.template,
+    view: r.view === 'status' ? 'status' : 'plant',
     preset: typeof r.preset === 'string' ? r.preset : 'generic',
     unit: { kind: obj(r.unit).kind === 'monobloc' ? 'monobloc' : 'split' },
-    dhw: { litres: Number(obj(r.dhw).litres) || 300, immersion: obj(r.dhw).immersion === true },
+    dhw: {
+      litres: Number(obj(r.dhw).litres) || 300,
+      immersion: obj(r.dhw).immersion === true,
+      enabled: r.template === 'buffered' || (isSchematicTemplate(r.template) && obj(r.dhw).enabled === true),
+    },
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
+    inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
+    separator: r.template === 'separated' && SEPARATORS.includes(r.separator) ? r.separator : 'buffer',
+    source: r.template === 'separated' && HEAT_SOURCES.includes(r.source) ? r.source : 'heat_pump',
+    efficiency: {
+      scope: str(efficiency.scope)?.trim() || undefined,
+      defrost: efficiency.defrost === 'included' || efficiency.defrost === 'excluded' ? efficiency.defrost : 'unknown',
+      water: efficiency.water === true,
+      heat_pump_only: efficiency.heat_pump_only === true,
+      periods: Object.fromEntries(COP_PERIODS.flatMap((period) => {
+        const pair = obj(periods[period]);
+        const heat = str(pair.heat);
+        const electricity = str(pair.electricity);
+        return heat || electricity ? [[period, { heat, electricity }]] : [];
+      })),
+    },
     mixing_valve: r.mixing_valve === true,
-    secondary_pump: r.secondary_pump !== false && r.template === 'buffered',
+    secondary_pump: r.secondary_pump !== false && (r.template === 'buffered' || r.template === 'separated'),
     zones,
     circuits: {
       direct: {
@@ -186,7 +242,8 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
         entity: typeof div.entity === 'string' ? div.entity : 'duty',
         dhw_when: Array.isArray(div.dhw_when) ? div.dhw_when.map(String) : ['DHW'],
       },
-      flow_rate_lpm: typeof rules.flow_rate_lpm === 'number' ? rules.flow_rate_lpm : undefined,
+      flow_rate_lpm: typeof rules.flow_rate_lpm === 'number' && Number.isFinite(rules.flow_rate_lpm) && rules.flow_rate_lpm > 0
+        ? rules.flow_rate_lpm : undefined,
     },
   };
 }

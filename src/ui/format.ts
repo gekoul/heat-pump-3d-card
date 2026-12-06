@@ -18,5 +18,5 @@ export function formatStat(value: number | null, unit: string, text: string | nu
 }
 
 export const MODE_LABEL: Record<string, string> = {
-  heating: 'Space heating', cooling: 'Cooling', dhw: 'Hot water', circulating: 'Circulating', idle: 'Idle', unknown: 'No data',
+  heating: 'Space heating', cooling: 'Cooling', dhw: 'Charging hot water', defrost: 'Defrosting', auxiliary: 'Auxiliary heat', circulating: 'Circulating', idle: 'Idle', unknown: 'No data',
 };

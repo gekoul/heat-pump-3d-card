@@ -1,5 +1,5 @@
 /** Pure helpers for the options editor: immutable updates that keep YAML-only keys, aligned list rows, form schemas. */
-import {
+import { COP_PERIODS, COP_PERIOD_LABELS,
   defaultCircuit, legacyZones, MAX_STATISTICS, MAX_ZONES, type Circuit, type RoleName, type ZoneType,
 } from '../config';
 
@@ -95,16 +95,48 @@ const num = (name: string, label: string, path: Path, min: number, max: number, 
 const bool = (name: string, label: string, path: Path): TabField =>
   ({ field: { name, label, selector: { boolean: {} } }, path });
 
-export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats'] as const;
+export const BOILER_FIELDS: TabSection[] = [{ title: 'Boiler readings', fields: [
+  ent('boiler_running', 'Burner or electric heat running', ['binary_sensor', 'switch', 'sensor']),
+  ent('boiler_pump', 'Boiler circulator running', ['binary_sensor', 'switch', 'sensor']),
+  ent('boiler_supply', 'Boiler supply temperature', ['sensor']),
+  ent('boiler_return', 'Boiler return temperature', ['sensor']),
+  ent('boiler_fuel_energy', 'Boiler fuel energy (optional kWh counter)', ['sensor']),
+  ent('boiler_electricity', 'Boiler electrical power (optional)', ['sensor']),
+] }];
+
+export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency'] as const;
 export type TabId = (typeof TABS)[number];
 
 /** Field groups for the form-driven tabs (Zones and Floor stats are list editors, built by hand). */
-export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]> = {
+export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency', TabSection[]> = {
+  efficiency: [
+    { title: 'Meter scope', fields: [
+      bool('heat_pump_only', 'Hybrid systems: COP meters cover the heat pump alone', ['efficiency', 'heat_pump_only']),
+      { field: { name: 'scope', label: 'Equipment included in the COP figures', selector: { text: {} } }, path: ['efficiency', 'scope'] },
+      { field: { name: 'defrost', label: 'Defrost losses in the heat energy counters', selector: { select: { mode: 'dropdown', options: [
+        { value: 'unknown', label: 'Unknown' }, { value: 'included', label: 'Included' }, { value: 'excluded', label: 'Excluded' },
+      ] } } }, path: ['efficiency', 'defrost'] },
+    ] },
+    { title: 'Live thermal power from flow', fields: [
+      ent('primary_flow_rate', 'Measured primary flow rate (optional)', ['sensor']),
+      bool('water', 'Calculate thermal power with the water formula', ['efficiency', 'water']),
+    ] },
+    ...COP_PERIODS.map((period) => ({
+      title: COP_PERIOD_LABELS[period],
+      fields: [
+        { field: { name: 'heat', label: 'Thermal energy counter', selector: { entity: { domain: ['sensor'], device_class: ['energy'] } } },
+          path: ['efficiency', 'periods', period, 'heat'] },
+        { field: { name: 'electricity', label: 'Electrical energy counter', selector: { entity: { domain: ['sensor'], device_class: ['energy'] } } },
+          path: ['efficiency', 'periods', period, 'electricity'] },
+      ],
+    })),
+  ],
   heat_pump: [
     { fields: [
       { field: { name: 'template', label: 'Layout', selector: { select: { mode: 'dropdown', options: [
         { value: 'buffered', label: 'Buffer + hot water cylinder (T1)' },
-        { value: 'direct', label: 'Direct, no buffer (coming soon)' },
+        { value: 'direct', label: 'Direct to emitters (2D schematic)' },
+        { value: 'separated', label: 'Hydraulically separated (2D schematic)' },
         { value: 'heating_only', label: 'Heating only (coming soon)' }] } } }, path: ['template'] },
       { field: { name: 'unit_kind', label: 'Heat pump type', selector: { select: { mode: 'dropdown', options: [
         { value: 'split', label: 'Split (outdoor + hydro unit)' }, { value: 'monobloc', label: 'Monobloc (coming soon)' }] } } }, path: ['unit', 'kind'] },
@@ -112,18 +144,22 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
     { title: 'Readings', fields: [
       ent('outdoor_temp', 'Outdoor temperature', ['sensor', 'weather']),
       ent('power', 'Electrical power (W or kW)', ['sensor']),
-      ent('flow_temp', 'Flow temperature', ['sensor']),
-      ent('return_temp', 'Return temperature', ['sensor']),
+      ent('flow_temp', 'Supply water temperature', ['sensor']),
+      ent('flow_target', 'Target supply temperature (optional)', ['sensor', 'number', 'input_number']),
+      ent('return_temp', 'Return water temperature', ['sensor']),
       ent('heat_output', 'Heat output (optional)', ['sensor']),
       ent('cop', 'COP sensor (optional)', ['sensor']),
     ] },
     { title: 'What it is doing', fields: [
       ent('duty', 'Duty / mode sensor', ['sensor', 'select', 'input_select']),
-      ent('diverter', '3-way valve state (if no duty sensor)', ['binary_sensor', 'switch', 'sensor']),
+      ent('diverter', '3-way valve feedback (optional)', ['binary_sensor', 'switch', 'sensor', 'valve']),
+      ent('compressor_running', 'Compressor running signal (optional)', ['binary_sensor', 'switch', 'sensor']),
+      ent('defrost', 'Defrost active (optional)', ['binary_sensor', 'switch', 'sensor']),
+      ent('auxiliary_heat', 'Auxiliary heat active (optional)', ['binary_sensor', 'switch', 'sensor']),
       ent('primary_pump', 'Primary pump (optional)', ['binary_sensor', 'switch', 'sensor']),
       num('compressor_w', 'Compressor is on above (W)', ['rules', 'compressor_on', 'above'], 0, 5000, 10),
       { field: { name: 'dhw_values', label: 'Duty values that mean hot water (comma separated)', selector: { text: {} } }, path: ['rules', 'diverter', 'dhw_when'], list: true },
-      num('flow_rate_lpm', 'Primary flow rate (L/min, optional — for heat output)', ['rules', 'flow_rate_lpm'], 0, 200, 1),
+      num('flow_rate_lpm', 'Fixed primary flow (L/min, optional estimate)', ['rules', 'flow_rate_lpm'], 0, 200, 1),
     ] },
   ],
   tanks: [
@@ -143,13 +179,14 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
     { title: 'Mixed circuit', fields: [
       bool('mixing_valve', 'Mixing valve', ['mixing_valve']),
       bool('secondary_pump', 'Secondary circulator', ['secondary_pump']),
+      ent('secondary_pump_running', 'Secondary pump running signal (optional)', ['binary_sensor', 'switch']),
       ent('secondary_pump_power', 'Secondary pump power (W)', ['sensor']),
       num('secondary_w', 'Secondary pump is running above (W)', ['rules', 'secondary_running', 'above'], 0, 500, 1),
     ] },
-    { title: 'Direct circuit', fields: [
-      { field: { name: 'direct_pump', label: 'Direct circuit pump (power or on/off)', selector: { entity: { domain: ['sensor', 'binary_sensor', 'switch', 'input_boolean'] } } }, path: ['circuits', 'direct', 'pump'] },
+    { title: 'Unmixed circuit', fields: [
+      { field: { name: 'direct_pump', label: 'Unmixed circuit pump (power or on/off)', selector: { entity: { domain: ['sensor', 'binary_sensor', 'switch', 'input_boolean'] } } }, path: ['circuits', 'direct', 'pump'] },
       num('direct_running_above', 'Direct pump is running above (W)', ['circuits', 'direct', 'running_above'], 0, 500, 1),
-      { field: { name: 'direct_flow_temp', label: 'Direct circuit flow temperature (optional)', selector: { entity: { domain: ['sensor'] } } }, path: ['circuits', 'direct', 'flow_temp'] },
+      { field: { name: 'direct_flow_temp', label: 'Unmixed supply temperature (optional)', selector: { entity: { domain: ['sensor'] } } }, path: ['circuits', 'direct', 'flow_temp'] },
     ] },
   ],
 };

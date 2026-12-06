@@ -1,6 +1,6 @@
 import type { HomeAssistant } from '../types';
 
-export type NumberKind = 'power_w' | 'temp_c';
+export type NumberKind = 'power_w' | 'temp_c' | 'unitless' | 'energy_kwh' | 'flow_lpm';
 
 /** Strict numeric parse: rejects '', 'unavailable', 'unknown', '23,5', '12abc'. */
 function parseStrict(s: string): number | null {
@@ -10,7 +10,7 @@ function parseStrict(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Reads an entity as a number in the card's base unit (W or °C). Null when it can't be trusted. */
+/** Reads an entity as a number in the card's base unit for the selected measurement. Null when it can't be trusted. */
 export function readNumber(hass: HomeAssistant, entityId: string | undefined, kind: NumberKind): number | null {
   if (!entityId) return null;
   const e = hass.states[entityId];
@@ -18,14 +18,26 @@ export function readNumber(hass: HomeAssistant, entityId: string | undefined, ki
   const n = parseStrict(e.state);
   if (n === null) return null;
   const unit = (e.attributes.unit_of_measurement ?? '').trim();
+  if (kind === 'energy_kwh') {
+    if (unit === 'Wh') return n / 1000;
+    if (unit === 'MWh') return n * 1000;
+    return unit === 'kWh' ? n : null;
+  }
+  if (kind === 'flow_lpm') {
+    if (unit === 'L/s') return n * 60;
+    if (unit === 'L/h') return n / 60;
+    if (unit === 'm³/h') return n * 1000 / 60;
+    return unit === 'L/min' ? n : null;
+  }
+  if (kind === 'unitless') return unit === '' ? n : null;
   if (kind === 'power_w') {
     if (unit === 'kW') return n * 1000;
     if (unit === 'MW') return n * 1_000_000;
-    return n;
+    return unit === '' || unit === 'W' ? n : null;
   }
   if (unit === '°F' || unit === 'F') return ((n - 32) * 5) / 9;
   if (unit === 'K') return n - 273.15;
-  return n;
+  return unit === '' || unit === '°C' || unit === 'C' ? n : null;
 }
 
 /** Reads an on/off style entity. Numeric states count as on when > 0. Null when unknown. */
@@ -35,8 +47,8 @@ export function readOnOff(hass: HomeAssistant, entityId: string | undefined): bo
   if (!e) return null;
   const s = e.state.trim().toLowerCase();
   // Valve/pump positions only. HVAC modes like "heat"/"heating" (climate entities) say nothing about a valve.
-  if (['on', 'open', 'opening', 'true'].includes(s)) return true;
-  if (['off', 'closed', 'closing', 'false'].includes(s)) return false;
+  if (['on', 'open', 'true'].includes(s)) return true;
+  if (['off', 'closed', 'false'].includes(s)) return false;
   const n = parseStrict(s);
   return n === null ? null : n > 0;
 }

@@ -6,7 +6,7 @@ import '../src/editor/editor';
 import { validateConfig, ROLES } from '../src/config';
 import {
   addZone, removeZone, moveZone, setZoneField, setZoneType, zonesOf, zonesOnCircuit, zoneEntityDomains,
-  addStat, removeStat, setPath, TABS, TAB_FIELDS,
+  addStat, removeStat, setPath, TABS, TAB_FIELDS, BOILER_FIELDS,
 } from '../src/editor/schema';
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -122,8 +122,8 @@ describe('options editor', () => {
     expect('control' in c.zones[0]).toBe(false);
   });
   it('tabs_cover_every_role_once', () => {
-    expect(TABS).toEqual(['heat_pump', 'tanks', 'circuits', 'zones', 'stats']);
-    const paths = Object.values(TAB_FIELDS).flat().flatMap((s) => s.fields.map((f) => f.path.join('.')));
+    expect(TABS).toEqual(['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency']);
+    const paths = [...Object.values(TAB_FIELDS).flat(), ...BOILER_FIELDS].flatMap((s) => s.fields.map((f) => f.path.join('.')));
     for (const r of ROLES) expect(paths.filter((p) => p === `entities.${r}`)).toHaveLength(1);
     expect(paths).toContain('circuits.direct.pump');
   });
@@ -177,8 +177,8 @@ describe('options editor', () => {
     expect(seen.at(-1)!.buffer.litres).toBe(600);
     // every TAB_FIELDS field is a plain control on its own tab
     let total = 0;
-    for (const [i, id] of (['heat_pump', 'tanks', 'circuits'] as const).entries()) {
-      await openTab(ed, i);
+    for (const id of ['heat_pump', 'tanks', 'circuits', 'efficiency'] as const) {
+      await openTab(ed, TABS.indexOf(id));
       const n = TAB_FIELDS[id].reduce((k, s) => k + s.fields.length, 0);
       expect(ed.shadowRoot!.querySelectorAll('[data-field]').length).toBe(n);
       total += n;
@@ -199,7 +199,7 @@ describe('options editor', () => {
   it('tabs_render_and_switch', async () => {
     const ed = await mountEditor(HeatPump3dCard.getStubConfig());   // test helper: create, setConfig, append, await updateComplete
     const tabs = [...ed.shadowRoot!.querySelectorAll('[role="tab"]')].map((t) => t.textContent!.trim());
-    expect(tabs).toEqual(['Heat pump', 'Tanks', 'Circuits', 'Zones', 'Floor stats']);
+    expect(tabs).toEqual(['Heat pump', 'Tanks', 'Circuits', 'Zones', 'Floor stats', 'Efficiency']);
     (ed.shadowRoot!.querySelectorAll('[role="tab"]')[3] as HTMLElement).click(); await ed.updateComplete;
     expect(ed.shadowRoot!.textContent).toContain('Add zone (0 of 8)');
     expect(tabEl(ed, 3).getAttribute('aria-selected')).toBe('true');
@@ -212,7 +212,7 @@ describe('options editor', () => {
     await openTab(ed, 3);
     const text = ed.shadowRoot!.textContent!;
     expect(text).toContain('Kitchen');
-    expect(text).toContain('Radiator · direct circuit');
+    expect(text).toContain('Radiator · Unmixed circuit');
     expect(buttonByText(ed, 'Fan coil')).toBeUndefined();
     await openZone(ed);
     const name = [...ed.shadowRoot!.querySelectorAll('label')].find((l) => l.textContent!.trim().startsWith('Name'));
@@ -305,4 +305,154 @@ describe('options editor', () => {
     expect('secondary_pump' in seen.at(-1)!).toBe(false);
     ed.remove();
   });
+});
+
+describe('simple status', () => {
+  it('displays one temperature without mounting a plant scene', async () => {
+    const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+    card.setConfig({ view: 'status', entities: { flow_temp: 'sensor.supply' } });
+    card.hass = { states: { 'sensor.supply': { entity_id: 'sensor.supply', state: '31.5', attributes: { unit_of_measurement: '°C' } } } };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    expect(card.shadowRoot?.textContent).toContain('31.5 °C');
+    expect(card.shadowRoot?.textContent).not.toContain('Heating COP');
+    expect(card.shadowRoot?.querySelector('.stage')).toBeNull();
+    card.remove();
+  });
+
+  it('defaults legacy configs to the 3D plant', () => {
+    expect(validateConfig({ template: 'buffered' }).view).toBe('plant');
+    expect(validateConfig(HeatPump3dCard.getStubConfig()).view).toBe('status');
+  });
+
+  it('suggests a compatible reading on the same device without silently applying it', async () => {
+    const ed = await mountEditor({ view: 'status', entities: { duty: 'sensor.mode' } });
+    const make = (entity_id: string, state: string, attributes = {}) => ({ entity_id, state, attributes });
+    Object.assign(ed, { hass: {
+      states: {
+        'sensor.mode': make('sensor.mode', 'Heating'),
+        'sensor.supply': make('sensor.supply', '31.5', { friendly_name: 'Supply probe', device_class: 'temperature' }),
+        'sensor.other': make('sensor.other', '21.5', { friendly_name: 'Other probe', device_class: 'temperature' }),
+      },
+      entities: {
+        'sensor.mode': { device_id: 'heat-pump' },
+        'sensor.supply': { device_id: 'heat-pump', translation_key: 'flow_temperature' },
+        'sensor.other': { device_id: 'different-device', translation_key: 'flow_temperature' },
+      },
+    } });
+    const added = configEvents(ed);
+    await ed.updateComplete;
+    expect(ed.shadowRoot?.textContent).toContain('Heating');
+    expect(buttonByText(ed, 'Use Other probe')).toBeUndefined();
+    expect(added).toHaveLength(0);
+    buttonByText(ed, 'Use Supply probe')?.click();
+    expect(added.at(-1)?.entities.flow_temp).toBe('sensor.supply');
+    ed.remove();
+  });
+});
+
+describe('direct schematic', () => {
+  it('draws the configured cylinder and inline return volumiser without mounting WebGL', async () => {
+    const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+    card.setConfig({ template: 'direct', unit: { kind: 'monobloc' }, dhw: { enabled: true }, inline_volumiser: true,
+      entities: { duty: 'sensor.duty', primary_pump: 'binary_sensor.pump' } });
+    card.hass = { states: {
+      'sensor.duty': { entity_id: 'sensor.duty', state: 'DHW', attributes: {} },
+      'binary_sensor.pump': { entity_id: 'binary_sensor.pump', state: 'on', attributes: {} },
+    } };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    const root = card.shadowRoot!;
+    expect(root.querySelector('.stage')).toBeNull();
+    expect(root.querySelector('[data-active]')?.textContent).toContain('Hot-water cylinder');
+    expect(root.querySelector('.schematic')?.textContent).toContain('Inline volumiser');
+    card.setConfig({ template: 'direct' });
+    await card.updateComplete;
+    expect(root.querySelector('.schematic')?.textContent).not.toContain('Hot-water cylinder');
+    expect(root.querySelector('.schematic')?.textContent).not.toContain('Inline volumiser');
+    card.remove();
+  });
+});
+
+it('renders a low-loss header and keeps DHW separate from the distribution loop', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  card.setConfig({ template: 'separated', separator: 'header', dhw: { enabled: true } });
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const root = card.shadowRoot!;
+  const layout = root.querySelector('.schematic')!;
+  expect(root.querySelector('.stage')).toBeNull();
+  expect(layout.textContent).toContain('Low-loss header');
+  expect(layout.textContent).not.toContain('Four-port buffer');
+  const top = [...layout.querySelectorAll(':scope > ul > li')];
+  expect(top[0].textContent).toContain('Distribution circuit');
+  expect(top[1].textContent).toContain('Hot-water cylinder');
+  expect(top[1].textContent).not.toContain('Distribution circuit');
+  card.remove();
+});
+
+it('shows shared tees for a two-pipe buffer and separate lower returns for a three-pipe buffer', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  const config = { template: 'separated', entities: { buffer_top: 'sensor.buffer' } };
+  card.setConfig({ ...config, separator: 'buffer_2' });
+  card.hass = { states: { 'sensor.buffer': { entity_id: 'sensor.buffer', state: '35', attributes: { unit_of_measurement: '°C' } } } };
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const root = card.shadowRoot!;
+  const svg = () => root.querySelector('.separator-diagram')!;
+  expect(svg().getAttribute('aria-label')).toContain('Shared supply tee and shared return tee');
+  const sharedReturn = svg().querySelector('.return-line')?.getAttribute('d');
+  expect(root.querySelector('.schematic')?.textContent).toContain('35.0 °C');
+
+  card.setConfig({ ...config, separator: 'buffer_3' });
+  await card.updateComplete;
+  expect(svg().getAttribute('aria-label')).toContain('return connect separately');
+  expect(svg().querySelector('.return-line')?.getAttribute('d')).not.toBe(sharedReturn);
+  expect(root.querySelector('.schematic')?.textContent).toContain('35.0 °C');
+  card.remove();
+});
+
+it('shows metered period COP and scope in the simple status card', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  card.setConfig({ view: 'status', efficiency: { scope: 'Heat pump and pumps', defrost: 'excluded',
+    periods: { day: { heat: 'sensor.heat_today', electricity: 'sensor.electric_today' } } } });
+  card.hass = { states: {
+    'sensor.heat_today': { entity_id: 'sensor.heat_today', state: '36', attributes: { unit_of_measurement: 'kWh' } },
+    'sensor.electric_today': { entity_id: 'sensor.electric_today', state: '12', attributes: { unit_of_measurement: 'kWh' } },
+  } };
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const panel = card.shadowRoot?.querySelector('.period-cop');
+  expect(panel?.textContent).toContain('Today · COP 3.00');
+  expect(panel?.textContent).toContain('Heat pump and pumps · Defrost losses excluded');
+  card.remove();
+});
+
+it('explains return water temperature without changing the configured entity', async () => {
+  const ed = await mountEditor({ template: 'buffered', entities: { return_temp: 'sensor.hp_return' } });
+  const emitted = configEvents(ed);
+  const summary = ed.shadowRoot?.querySelector<HTMLElement>('summary[aria-label="Help: Return water temperature"]');
+  const help = summary?.parentElement as HTMLDetailsElement | undefined;
+  expect(help?.open).toBe(false);
+  summary?.click();
+  expect(help?.open).toBe(true);
+  expect(help?.textContent).toContain('water coming back into the heat pump');
+  expect(ed.shadowRoot?.querySelector<HTMLInputElement>('[data-field="entities.return_temp"] input')?.value).toBe('sensor.hp_return');
+  expect(emitted).toHaveLength(0);
+  ed.remove();
+});
+
+it('shows parallel boiler and heat-pump activity beside distinct hot-water routing', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  card.setConfig({ template: 'separated', source: 'hybrid', dhw: { enabled: true },
+    entities: { duty: 'sensor.mode', boiler_running: 'binary_sensor.boiler', boiler_pump: 'binary_sensor.boiler_pump' } });
+  card.hass = { states: Object.fromEntries([
+    ['sensor.mode', 'DHW'], ['binary_sensor.boiler', 'on'], ['binary_sensor.boiler_pump', 'on'],
+  ].map(([entity_id, state]) => [entity_id, { entity_id, state, attributes: {} }])) };
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const text = card.shadowRoot?.querySelector('.schematic')?.textContent?.replace(/\s+/g, ' ');
+  expect(text).toContain('Parallel boiler on heating branch · Running');
+  expect(text).toContain('Hot-water cylinder Heat-pump branch');
+  card.remove();
 });
