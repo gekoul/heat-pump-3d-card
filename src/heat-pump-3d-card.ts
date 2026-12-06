@@ -1,10 +1,11 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from './types';
-import { isSchematicTemplate, validateConfig, type HeatPumpCardConfig } from './config';
+import { isSchematicTemplate, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatTemp, MODE_LABEL } from './ui/format';
 import { readText } from './state/read';
+import { SEPARATOR_PLUMBING } from './scene/separator-layout';
 import './ui/hud';
 import './editor/editor';
 
@@ -42,6 +43,11 @@ export class HeatPump3dCard extends LitElement {
     .branches { display: grid; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
     .branches > li[data-active] { border-inline-start: 4px solid var(--primary-color, #1976d2); }
     .branches > li > span { display: block; font-size: 0.8rem; color: var(--secondary-text-color, #555); }
+    .separator-diagram { display: block; width: min(100%, 28rem); height: auto; margin: 4px auto; }
+    .separator-diagram text { fill: currentColor; font: 11px system-ui, sans-serif; }
+    .separator-diagram .supply-line { stroke: var(--warning-color, #b45122); }
+    .separator-diagram .return-line { stroke: var(--info-color, #2776a8); stroke-dasharray: 4 3; }
+    .separator-diagram .tank { fill: var(--card-background-color, #fff); stroke: currentColor; }
     .emitters { padding-inline-start: 18px; margin: 6px 0 0; font-size: 0.85rem; }
     .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; }
     /* top-right under the mode pill: always inside the visible part of the card, however it is cropped */
@@ -217,6 +223,23 @@ export class HeatPump3dCard extends LitElement {
     </section>`;
   }
 
+  private _separatorDiagram(separator: Separator) {
+    const { supply, return: returnPath, description } = SEPARATOR_PLUMBING[separator];
+    const tankLabel = separator === 'header' ? 'Header' : 'Buffer';
+    return html`<svg class="separator-diagram" viewBox="0 0 360 150" role="img"
+      aria-label=${SEPARATOR_LABELS[separator] + '. ' + description}>
+      <text x="68" y="24" text-anchor="middle">Heat pump</text>
+      <text x="292" y="24" text-anchor="middle">Distribution</text>
+      <path d="M 68 45 V 131 M 292 45 V 131" stroke="currentColor" fill="none" stroke-width="1.5" />
+      <path class="supply-line" d=${supply} fill="none" stroke-width="2.5" />
+      <path class="return-line" d=${returnPath} fill="none" stroke-width="2.5" />
+      <rect class="tank" x="145" y="60" width="70" height="56" rx="8" />
+      <text x="180" y="90" text-anchor="middle">${tankLabel}</text>
+      <text x="76" y="61">Supply</text>
+      <text x="76" y="123">Return</text>
+    </svg>`;
+  }
+
   private _separatedSchematic(cfg: HeatPumpCardConfig) {
     const s = this._state;
     const label = (flow: boolean | null | undefined) => flow === true ? 'Estimated circulation'
@@ -238,10 +261,11 @@ export class HeatPump3dCard extends LitElement {
         : s?.diverter === 'heating' ? 'Space heating' : 'Position unknown'}</div>` : nothing}
       <ul class="branches">
         <li class="pipe-node" ?data-active=${s?.primaryFlow === true && s.diverter === 'heating'}>
-          <strong>${cfg.separator === 'header' ? 'Low-loss header' : 'Four-port buffer'}</strong>
+          <strong>${SEPARATOR_LABELS[cfg.separator]}</strong>
           <span>Heat-pump side · ${sourcePath('heating')}</span>
-          ${cfg.separator === 'buffer' && s?.temps.bufTop != null ? html`<span>Top probe · ${formatTemp(s.temps.bufTop)}</span>` : nothing}
-          ${cfg.separator === 'buffer' && s?.temps.bufBottom != null ? html`<span>Bottom probe · ${formatTemp(s.temps.bufBottom)}</span>` : nothing}
+          ${this._separatorDiagram(cfg.separator)}
+          ${cfg.separator !== 'header' && s?.temps.bufTop != null ? html`<span>Top probe · ${formatTemp(s.temps.bufTop)}</span>` : nothing}
+          ${cfg.separator !== 'header' && s?.temps.bufBottom != null ? html`<span>Bottom probe · ${formatTemp(s.temps.bufBottom)}</span>` : nothing}
           <div class="pipe-link">Separate distribution supply and return ↕</div>
           <ul class="branches">
             ${circuits.map(({ id, name, flow }) => html`<li class="pipe-node" ?data-active=${flow === true}>

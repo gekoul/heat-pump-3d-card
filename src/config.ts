@@ -1,6 +1,14 @@
 export type TemplateId = 'buffered' | 'direct' | 'heating_only' | 'separated';
 export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only', 'separated'];
 export const isSchematicTemplate = (template?: TemplateId) => template === 'direct' || template === 'separated';
+export const SEPARATOR_LABELS = {
+  buffer: 'Four-port buffer',
+  buffer_2: 'Two-pipe buffer',
+  buffer_3: 'Three-pipe buffer',
+  header: 'Low-loss header',
+} as const;
+export type Separator = keyof typeof SEPARATOR_LABELS;
+export const SEPARATORS = Object.keys(SEPARATOR_LABELS) as Separator[];
 export const MAX_ZONES = 8;
 export const MAX_STATISTICS = 8;
 
@@ -38,7 +46,7 @@ export interface HeatPumpCardConfig {
   dhw: { litres: number; immersion: boolean; enabled: boolean };
   buffer: { litres: number };
   inline_volumiser: boolean;
-  separator: 'buffer' | 'header';
+  separator: Separator;
   mixing_valve: boolean;
   secondary_pump: boolean;
   /** Heat emitters, one entry per zone (max 8). Legacy `emitters`/`entities.zones` lists are migrated into this. */
@@ -179,7 +187,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     },
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
     inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
-    separator: r.separator === 'header' ? 'header' : 'buffer',
+    separator: SEPARATORS.includes(r.separator) ? r.separator : 'buffer',
     mixing_valve: r.mixing_valve === true,
     secondary_pump: r.secondary_pump !== false && (r.template === 'buffered' || r.template === 'separated'),
     zones,

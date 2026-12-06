@@ -390,3 +390,24 @@ it('renders a low-loss header and keeps DHW separate from the distribution loop'
   expect(top[1].textContent).not.toContain('Distribution circuit');
   card.remove();
 });
+
+it('shows shared tees for a two-pipe buffer and separate lower returns for a three-pipe buffer', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  const config = { template: 'separated', entities: { buffer_top: 'sensor.buffer' } };
+  card.setConfig({ ...config, separator: 'buffer_2' });
+  card.hass = { states: { 'sensor.buffer': { entity_id: 'sensor.buffer', state: '35', attributes: { unit_of_measurement: '°C' } } } };
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const root = card.shadowRoot!;
+  const svg = () => root.querySelector('.separator-diagram')!;
+  expect(svg().getAttribute('aria-label')).toContain('Shared supply tee and shared return tee');
+  const sharedReturn = svg().querySelector('.return-line')?.getAttribute('d');
+  expect(root.querySelector('.schematic')?.textContent).toContain('35.0 °C');
+
+  card.setConfig({ ...config, separator: 'buffer_3' });
+  await card.updateComplete;
+  expect(svg().getAttribute('aria-label')).toContain('return connect separately');
+  expect(svg().querySelector('.return-line')?.getAttribute('d')).not.toBe(sharedReturn);
+  expect(root.querySelector('.schematic')?.textContent).toContain('35.0 °C');
+  card.remove();
+});

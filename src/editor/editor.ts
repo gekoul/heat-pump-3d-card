@@ -1,7 +1,8 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
 import {
-  CIRCUITS, defaultCircuit, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
+  CIRCUITS, defaultCircuit, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS, SEPARATOR_LABELS,
+  TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
 } from '../config';
 import {
   addStat, addZone, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
@@ -304,8 +305,9 @@ export class HeatPump3dCardEditor extends LitElement {
       ${this._config.template === 'direct' ? html`<label class="field"><input type="checkbox" .checked=${this._config.inline_volumiser === true}
         @change=${(e: Event) => this.updateConfig(['inline_volumiser'], (e.target as HTMLInputElement).checked)} />
         Inline volumiser on the shared return</label>` : html`<div class="field">Hydraulic separator
-        ${this._segment(['buffer', 'header'] as const, { buffer: 'Four-port buffer', header: 'Low-loss header' },
-          this._config.separator === 'header' ? 'header' : 'buffer', (value) => this.updateConfig(['separator'], value))}</div>`}
+        ${this._segment(SEPARATORS, SEPARATOR_LABELS,
+          SEPARATORS.includes(this._config.separator) ? this._config.separator : 'buffer',
+          (value) => this.updateConfig(['separator'], value))}</div>`}
       ${this._config.template === 'separated' && this._config.separator !== 'header'
         ? this._sections(TAB_FIELDS.tanks.slice(1)) : nothing}
       <label class="field"><input type="checkbox" .checked=${this._config.dhw?.enabled === true}

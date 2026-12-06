@@ -121,7 +121,16 @@ zones:
 
 ## Hydraulically separated systems
 
-Choose **Plant layout → Hydraulically separated (2D schematic)** to show separate source and distribution loops. In **Tanks**, pick **Four-port buffer** or **Low-loss header** and enable a diverter-fed hot-water cylinder if installed. With a four-port buffer, the top and bottom probes are optional. A low-loss header does not display tank readings.
+Choose **Plant layout → Hydraulically separated (2D schematic)** to show separate source and distribution loops. In **Tanks**, pick the separator that matches your actual connections and enable a diverter-fed cylinder if installed. Tank probes are optional on each buffer layout.
+
+| Tank setting | Connections shown |
+| --- | --- |
+| Four-port buffer (`separator: buffer`) | The source and distribution each have their own tank supply and return ports. |
+| Two-pipe buffer (`separator: buffer_2`) | The source and distribution share both a supply tee and a return tee. |
+| Three-pipe buffer (`separator: buffer_3`) | The supply is shared at a tee. The source and distribution returns connect separately to the lower tank. |
+| Low-loss header (`separator: header`) | Source and distribution connections are on separate sides of the header. Tank temperatures are omitted. |
+
+The diagram shows connections. Pump status can indicate activity on each side, while actual flow direction and heat transfer through the tank remain unspecified. See [Caleffi’s buffer tank piping diagrams](https://www.caleffi.com/en-us/blog/design-details-air-water-heat-pump) for visual references.
 
 Map the source pump in **Heat pump** and the distribution pump in **Circuits**. The mixed circuit accepts a running signal or power sensor. Configure **Unmixed circuit** for a separate pump feeding that branch. The card can show distribution circulation while the heat pump is idle or charges the cylinder. Pump telemetry is used to infer circulation. It does not identify internal flow direction through the separator.
 
