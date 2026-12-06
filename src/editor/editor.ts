@@ -19,9 +19,9 @@ const TYPE_ICONS: Record<ZoneType, { mdi: string; glyph: string }> = {
   radiator: { mdi: 'mdi:radiator', glyph: '▥' },
   fan_coil: { mdi: 'mdi:fan', glyph: '✣' },
 };
-const CIRCUIT_LABELS: Record<Circuit, string> = { mixed: 'Mixed', direct: 'Direct' };
+const CIRCUIT_LABELS: Record<Circuit, string> = { mixed: 'Mixed', direct: 'Unmixed' };
 /** Circuits-tab section title → the circuit whose zone count it shows. */
-const SECTION_CIRCUIT: Record<string, Circuit> = { 'Mixed circuit': 'mixed', 'Direct circuit': 'direct' };
+const SECTION_CIRCUIT: Record<string, Circuit> = { 'Mixed circuit': 'mixed', 'Unmixed circuit': 'direct' };
 
 /**
  * What the card would use for a boolean the config leaves out (e.g. `secondary_pump` is on for the buffered template),
@@ -252,7 +252,7 @@ export class HeatPump3dCardEditor extends LitElement {
           aria-controls=${open ? `zone-body-${i}` : nothing} @click=${stop(toggle)}>
           <span class="icon" aria-hidden="true">${this._icon(type)}</span>
           <span class="text"><span class="name">${z.name || `Zone ${i + 1}`}</span>
-            <span class="sub">${TYPE_LABELS[type]} · ${circuit} circuit</span></span>
+            <span class="sub">${TYPE_LABELS[type]} · ${CIRCUIT_LABELS[circuit]} circuit</span></span>
           <span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span>
         </button>
         <span class="btns">

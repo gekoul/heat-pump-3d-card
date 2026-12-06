@@ -569,7 +569,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     flowCollector: mixedM && chip(wp(mixedM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(mixedM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot'),
     returnCollector: mixedM && chip(wp(mixedM.end, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(mixedM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold'),
     // direct circuit: its flow temperature (when configured) at the far end of its manifold
-    directFlow: directM && chip(wp(directM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(directM.n * MANIFOLD_PORT + 0.55, 0, 0)), 'Direct flow', 'hot'),
+    directFlow: directM && chip(wp(directM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(directM.n * MANIFOLD_PORT + 0.55, 0, 0)), 'Unmixed supply', 'hot'),
     dhwTop: chip(wp(dhw, 'probe_top', 0, 0.25), 'Hot water', 'hot'),
     bufTop: chip(wp(buffer, 'probe_top', 0, 0.25), 'Buffer', 'hot'),
     dhwBottom: chip(wp(dhw, 'probe_bottom', 0, 0.25), 'Cylinder bottom', 'cold engonly'),

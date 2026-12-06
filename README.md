@@ -57,7 +57,7 @@ Each entry under `zones` is one room tile, up to 8. Every zone takes these keys:
 | `valve` | entity id | Optional. A fan coil's water valve, when it is separate from the fan. |
 | `temperature` | entity id | Optional. Room temperature shown on the tile. |
 
-The direct circuit is set under `circuits.direct`:
+In the buffered layout, the unmixed circuit draws from the buffer through its own pump. Its YAML key is `circuits.direct`:
 
 ```yaml
 circuits:

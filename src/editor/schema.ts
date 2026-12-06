@@ -104,7 +104,7 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
     { fields: [
       { field: { name: 'template', label: 'Layout', selector: { select: { mode: 'dropdown', options: [
         { value: 'buffered', label: 'Buffer + hot water cylinder (T1)' },
-        { value: 'direct', label: 'Direct, no buffer (coming soon)' },
+        { value: 'direct', label: 'Direct to emitters (coming soon)' },
         { value: 'heating_only', label: 'Heating only (coming soon)' }] } } }, path: ['template'] },
       { field: { name: 'unit_kind', label: 'Heat pump type', selector: { select: { mode: 'dropdown', options: [
         { value: 'split', label: 'Split (outdoor + hydro unit)' }, { value: 'monobloc', label: 'Monobloc (coming soon)' }] } } }, path: ['unit', 'kind'] },
@@ -149,10 +149,10 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
       ent('secondary_pump_power', 'Secondary pump power (W)', ['sensor']),
       num('secondary_w', 'Secondary pump is running above (W)', ['rules', 'secondary_running', 'above'], 0, 500, 1),
     ] },
-    { title: 'Direct circuit', fields: [
-      { field: { name: 'direct_pump', label: 'Direct circuit pump (power or on/off)', selector: { entity: { domain: ['sensor', 'binary_sensor', 'switch', 'input_boolean'] } } }, path: ['circuits', 'direct', 'pump'] },
+    { title: 'Unmixed circuit', fields: [
+      { field: { name: 'direct_pump', label: 'Unmixed circuit pump (power or on/off)', selector: { entity: { domain: ['sensor', 'binary_sensor', 'switch', 'input_boolean'] } } }, path: ['circuits', 'direct', 'pump'] },
       num('direct_running_above', 'Direct pump is running above (W)', ['circuits', 'direct', 'running_above'], 0, 500, 1),
-      { field: { name: 'direct_flow_temp', label: 'Direct circuit flow temperature (optional)', selector: { entity: { domain: ['sensor'] } } }, path: ['circuits', 'direct', 'flow_temp'] },
+      { field: { name: 'direct_flow_temp', label: 'Unmixed supply temperature (optional)', selector: { entity: { domain: ['sensor'] } } }, path: ['circuits', 'direct', 'flow_temp'] },
     ] },
   ],
 };

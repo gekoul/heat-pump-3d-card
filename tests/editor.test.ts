@@ -212,7 +212,7 @@ describe('options editor', () => {
     await openTab(ed, 3);
     const text = ed.shadowRoot!.textContent!;
     expect(text).toContain('Kitchen');
-    expect(text).toContain('Radiator · direct circuit');
+    expect(text).toContain('Radiator · Unmixed circuit');
     expect(buttonByText(ed, 'Fan coil')).toBeUndefined();
     await openZone(ed);
     const name = [...ed.shadowRoot!.querySelectorAll('label')].find((l) => l.textContent!.trim().startsWith('Name'));
