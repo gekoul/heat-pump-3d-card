@@ -1,9 +1,10 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
 import { EDITOR_TAG } from '../identity';
+import { ENTITY_HELP, EXTRA_ENTITY_HELP } from './entity-help';
 import {
   CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS, SEPARATOR_LABELS,
-  TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
+  TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type RoleName, type ZoneType,
 } from '../config';
 import {
   addStat, addZone, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
@@ -98,6 +99,16 @@ export class HeatPump3dCardEditor extends LitElement {
     .seg button:last-child { border-radius: 0 6px 6px 0; }
     .seg button[aria-pressed='true'] { background: var(--primary-color); border-color: var(--primary-color);
       color: var(--text-primary-color, #fff); }
+    .entity-help { margin: 0 0 8px; }
+    .entity-help summary { display: inline-flex; cursor: pointer; align-items: center; gap: 6px; color: var(--primary-text-color); }
+    .entity-help summary::marker { content: ''; }
+    .entity-help summary::-webkit-details-marker { display: none; }
+    .entity-help summary:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
+    .help-icon { border: 1px solid currentColor; border-radius: 50%; width: 1.15em; height: 1.15em; display: inline-grid; place-items: center; font-size: .85em; }
+    .help-box { margin: 6px 0; padding: 8px 10px; border-inline-start: 2px solid var(--primary-color); background: var(--secondary-background-color); line-height: 1.45; }
+    .form-with-help { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px; }
+    .form-with-help:has(details[open]) { grid-template-columns: minmax(0, 1fr); }
+    .form-with-help .entity-help { margin-top: 6px; }
     .row.stat { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 6px 0; }
   `;
 
@@ -178,13 +189,30 @@ export class HeatPump3dCardEditor extends LitElement {
     return html`<input .value=${value} placeholder=${domain[0] + '.…'} @change=${(e: Event) => onPick((e.target as HTMLInputElement).value)} />`;
   }
 
+  private _help(label: string, explanation?: string, compact = false) {
+    if (!explanation) return nothing;
+    return html`<details class="entity-help">
+      <summary aria-label=${'Help: ' + label}><span class="help-icon" aria-hidden="true">?</span>
+        ${compact ? nothing : html`<span>${label} help</span>`}</summary>
+      <p class="help-box">${explanation}</p>
+    </details>`;
+  }
+
+  private _fieldWithHelp(f: TabField) {
+    const explanation = !f.field.selector.entity ? undefined
+      : f.path[0] === 'entities' ? ENTITY_HELP[f.path[1] as RoleName]
+        : EXTRA_ENTITY_HELP[f.path.join('.')] ?? EXTRA_ENTITY_HELP[f.field.name];
+    const control = this._haForm ? this._sectionForm([f]) : this._plainField(f);
+    return explanation ? html`<div class="form-with-help">${control}${this._help(f.field.label, explanation, true)}</div>` : control;
+  }
+
   private _sections(sections: TabSection[]) {
     return sections.map((s) => {
       const circuit = s.title ? SECTION_CIRCUIT[s.title] : undefined;
       const n = circuit ? zonesOnCircuit(this._config, circuit) : 0;
       return html`
         ${s.title ? html`<h4><span>${s.title}</span>${circuit ? html`<span class="usage">used by ${n} ${n === 1 ? 'zone' : 'zones'}</span>` : nothing}</h4>` : nothing}
-        ${this._haForm ? this._sectionForm(s.fields) : s.fields.map((f) => this._plainField(f))}`;
+        ${s.fields.map((f) => this._fieldWithHelp(f))}`;
     });
   }
 
@@ -271,10 +299,13 @@ export class HeatPump3dCardEditor extends LitElement {
         ${this._config.template === 'direct' ? nothing : html`<div class="field" data-zone-field="circuit">Circuit
           ${this._segment(CIRCUITS, CIRCUIT_LABELS, circuit, (v) => this._commit(setZoneField(this._config, i, 'circuit', v)))}</div>`}
         <div class="field" data-zone-field="control">Control (valve, switch or thermostat)
+          ${this._help('Zone control', EXTRA_ENTITY_HELP.zone_control, true)}
           ${this._entity(control, zoneEntityDomains(type), (v) => this._commit(setZoneField(this._config, i, 'control', v)))}</div>
         ${type === 'fan_coil' ? html`<div class="field" data-zone-field="valve">Valve (optional)
+          ${this._help('Fan coil valve', EXTRA_ENTITY_HELP.zone_valve, true)}
           ${this._entity(String(z.valve ?? ''), ['switch', 'valve', 'binary_sensor', 'input_boolean'], (v) => this._commit(setZoneField(this._config, i, 'valve', v)))}</div>` : nothing}
         <div class="field" data-zone-field="temperature">Room temperature
+          ${this._help('Room temperature', EXTRA_ENTITY_HELP.zone_temperature, true)}
           ${this._entity(String(z.temperature ?? ''), ['sensor', 'climate'], (v) => this._commit(setZoneField(this._config, i, 'temperature', v)))}
           ${control.startsWith('climate.') ? html`<p class="hint">Optional — taken from the thermostat</p>` : nothing}</div>
       </div>` : nothing}
@@ -294,6 +325,7 @@ export class HeatPump3dCardEditor extends LitElement {
     const stats: { entity: string; name?: string }[] = Array.isArray(c.statistics) ? c.statistics : [];
     return html`
       <p class="hint">Up to ${MAX_STATISTICS} daily values, e.g. electricity today, heat produced today, space COP today.</p>
+      ${this._help('Statistic entity', EXTRA_ENTITY_HELP.statistic)}
       ${stats.map((s, i) => html`<div class="row stat">
         ${this._entity(s.entity ?? '', ['sensor', 'input_number'], (v) => this.updateConfig(['statistics', i, 'entity'], v))}
         <input .value=${s.name ?? ''} placeholder="Name (optional)" @change=${(e: Event) => this.updateConfig(['statistics', i, 'name'], (e.target as HTMLInputElement).value || undefined)} />
@@ -355,8 +387,12 @@ export class HeatPump3dCardEditor extends LitElement {
         const shown = reading && !['unknown', 'unavailable'].includes(reading.state)
           ? [reading.state, reading.attributes.unit_of_measurement].filter(Boolean).join(' ') : 'No reading';
         return html`<div class="field" data-quick-field=${role}>
-          <div>${label}</div>
-          ${this._entity(value, [...domains], (next) => this.updateConfig(['entities', role], next || undefined))}
+          <div class="form-with-help">
+            <div>${label}
+              ${this._entity(value, [...domains], (next) => this.updateConfig(['entities', role], next || undefined))}
+            </div>
+            ${this._help(label, ENTITY_HELP[role], true)}
+          </div>
           ${value ? html`<p class="hint">${shown}</p>` : nothing}
           ${suggestion ? html`<button type="button" class="add"
             @click=${() => this.updateConfig(['entities', role], suggestion)}>

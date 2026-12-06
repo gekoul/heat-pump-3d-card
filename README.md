@@ -169,6 +169,10 @@ Select **Show 2D** on the buffered 3D card for a live schematic. Use **Show 3D**
 
 Open **Equipment details** to inspect mapped readings and open their native Home Assistant entity dialogs. Add a **Target supply temperature** sensor in the **Heat pump** tab to see the target alongside actual supply and return readings.
 
+## Editor field help
+
+Select **?** next to an entity field for an explanation of what it measures and which Home Assistant reading to choose. For example, **Return water temperature** is the water coming back into the heat pump. **Supply water temperature** is the water leaving it.
+
 ## COP and sensor setup
 
 See the [COP monitoring guide](docs/cop-monitoring.md) for what to map in Home Assistant and which meters support live or period COP.

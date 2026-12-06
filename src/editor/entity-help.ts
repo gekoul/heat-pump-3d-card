@@ -1,0 +1,41 @@
+import type { RoleName } from '../config';
+
+export const ENTITY_HELP: Record<RoleName, string> = {
+  outdoor_temp: 'The air temperature outside, near the heat pump. Choose an outdoor temperature sensor, such as the unit’s outdoor probe. Leave blank to hide this reading.',
+  flow_temp: 'The temperature of the water leaving the heat pump for the heating circuit or hot-water cylinder. Look for Flow, Supply, or Leaving Water Temperature in your integration. This is a temperature in degrees, not the flow rate in litres per minute.',
+  return_temp: 'The temperature of the water coming back into the heat pump after circulating through the system. Look for Return, Inlet, or Entering Water Temperature. Choose a sensor on the same circuit as the supply sensor. Leave blank if you have no return probe. The card can still show supply temperature and any separately metered heat output.',
+  flow_target: 'The water supply temperature the controller is aiming for. Choose the water temperature target or setpoint. A room thermostat setpoint measures a different thing.',
+  power: 'How much electricity the heat pump is drawing right now. Choose a power reading in W or kW. An energy counter in kWh belongs in the Efficiency tab.',
+  heat_output: 'How much heat the unit is delivering right now, in W or kW. Choose thermal power from a heat meter or the heat-pump integration. This is the heat side of the COP calculation.',
+  cop: 'A unitless efficiency reading reported by your heat pump or integration. A COP of 3 means three units of heat for one unit of electricity. Check whether the entity reports a live reading or a period average.',
+  duty: 'What job the heat pump is doing now, such as heating rooms, making hot water, cooling, or defrosting. Choose an operating-mode reading from the equipment. A thermostat set to Heat may be idle.',
+  diverter: 'The position of the valve that sends heat-pump water either to space heating or to the hot-water cylinder. Map only a signal where on/open means cylinder and off/closed means space heating.',
+  primary_pump: 'Whether the pump that moves water through the heat source is running. Look for the heat pump’s own circulator signal. The separate pump feeding the rooms belongs in Circuits.',
+  compressor_running: 'An on/off reading that says whether the heat pump compressor is running. Map it if available. Otherwise, the card can estimate operation from the electrical power threshold.',
+  defrost: 'An on/off signal for the heat pump’s outdoor coil defrost cycle. This lets the card distinguish defrost from cooling or normal heating.',
+  auxiliary_heat: 'An on/off signal that a backup heater is providing heat. This can be an electric heater or another auxiliary source reported by the equipment.',
+  secondary_pump_running: 'An on/off reading for the distribution pump that sends water from the buffer or separator toward the rooms. It can run independently of the heat pump.',
+  secondary_pump_power: 'Power drawn by the distribution pump, in W or kW. The card uses a threshold to estimate when the pump is running if a direct running signal is unavailable.',
+  primary_flow_rate: 'How much water is moving through the heat pump, such as litres per minute. Choose a measured volume-flow sensor. A pump on/off reading cannot give this quantity.',
+  dhw_top: 'Water temperature near the top of the hot-water cylinder, where the hot draw-off is usually located. Choose the top cylinder probe.',
+  dhw_bottom: 'Water temperature near the bottom of the hot-water cylinder. This helps show the temperature difference between the top and bottom.',
+  buffer_top: 'Water temperature near the top of the space-heating buffer tank. Use a probe on the buffer, which is separate from the hot-water cylinder.',
+  buffer_bottom: 'Water temperature near the bottom of the space-heating buffer tank. Leave blank if the buffer only has one probe.',
+  boiler_running: 'A signal that the boiler is actively firing or supplying electric heat. Choose a burner or heating-element status if available.',
+  boiler_pump: 'An on/off signal for the circulator that moves water through the boiler. It can keep running after the burner stops.',
+  boiler_supply: 'The temperature of the water leaving the boiler. In a hybrid system, choose a probe on the boiler branch before it joins the heat pump circuit.',
+  boiler_return: 'The temperature of the water returning to the boiler. Choose a probe on the boiler branch rather than the heat pump return.',
+  boiler_fuel_energy: 'The energy the boiler has used as fuel, in Wh or kWh. Use an energy counter; a gas-volume reading in cubic metres needs a separate conversion.',
+  boiler_electricity: 'The boiler’s live electrical power consumption in W or kW. Choose a meter on the boiler supply. The heat pump electricity meter is configured separately.',
+};
+
+export const EXTRA_ENTITY_HELP: Record<string, string> = {
+  'circuits.direct.pump': 'The pump feeding the unmixed branch. Choose an on/off signal or a live electrical power reading for that pump.',
+  'circuits.direct.flow_temp': 'The water temperature going out to the unmixed branch. Use that branch’s supply probe if it is separate from the heat-pump supply probe.',
+  heat: 'Thermal energy delivered over the selected period, in Wh or kWh. Choose a heat meter or Home Assistant helper covering the same period and equipment as the electricity counter.',
+  electricity: 'Electricity used over the selected period, in Wh or kWh. Choose a counter with the same rollover and equipment scope as the thermal energy counter.',
+  zone_control: 'The thermostat, valve, switch, or fan that tells the card whether this zone is calling. This signal alone cannot tell whether water is circulating.',
+  zone_valve: 'An on/off indication of whether the fan-coil water valve is open. Leave this blank only if the coil does not have a separate water valve to map.',
+  zone_temperature: 'The actual temperature in this room or zone. Choose a room temperature sensor or a thermostat that reports its current reading.',
+  statistic: 'An existing Home Assistant reading to show as a tile, such as electricity today, compressor starts, or daily COP. The tile displays the entity as supplied.',
+};

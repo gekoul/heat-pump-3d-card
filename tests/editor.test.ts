@@ -428,6 +428,20 @@ it('shows metered period COP and scope in the simple status card', async () => {
   card.remove();
 });
 
+it('explains return water temperature without changing the configured entity', async () => {
+  const ed = await mountEditor({ template: 'buffered', entities: { return_temp: 'sensor.hp_return' } });
+  const emitted = configEvents(ed);
+  const summary = ed.shadowRoot?.querySelector<HTMLElement>('summary[aria-label="Help: Return water temperature"]');
+  const help = summary?.parentElement as HTMLDetailsElement | undefined;
+  expect(help?.open).toBe(false);
+  summary?.click();
+  expect(help?.open).toBe(true);
+  expect(help?.textContent).toContain('water coming back into the heat pump');
+  expect(ed.shadowRoot?.querySelector<HTMLInputElement>('[data-field="entities.return_temp"] input')?.value).toBe('sensor.hp_return');
+  expect(emitted).toHaveLength(0);
+  ed.remove();
+});
+
 it('shows parallel boiler and heat-pump activity beside distinct hot-water routing', async () => {
   const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
   card.setConfig({ template: 'separated', source: 'hybrid', dhw: { enabled: true },
