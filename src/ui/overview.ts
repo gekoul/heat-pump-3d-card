@@ -67,9 +67,10 @@ function numericChart(rows: HistoryRow[], start: number, end: number, unit: stri
     previous = Number.isFinite(value) ? value : undefined;
   }
   if (previous !== undefined) path += 'H480';
+  const scale = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
   return html`<svg viewBox="0 0 480 64" preserveAspectRatio="none" aria-hidden="true">
     ${svg`<path d=${path} />`}
-  </svg><div class="history-scale"><span>Low ${low} ${unit}</span><span>High ${high} ${unit}</span></div>`;
+  </svg><div class="history-scale"><span>Low ${scale.format(low)} ${unit}</span><span>High ${scale.format(high)} ${unit}</span></div>`;
 }
 
 function modeHistory(rows: HistoryRow[], start: number, end: number) {
