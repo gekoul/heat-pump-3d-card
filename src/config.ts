@@ -31,6 +31,7 @@ export interface ThresholdRule { entity: string; above: number }
 export interface HeatPumpCardConfig {
   type?: string;
   template: TemplateId;
+  view: 'status' | 'plant';
   preset: string;
   unit: { kind: 'split' | 'monobloc' };
   dhw: { litres: number; immersion: boolean };
@@ -89,7 +90,8 @@ export function legacyFanCoilsDropped(r: Raw): number {
 }
 
 export function validateConfig(raw: unknown): HeatPumpCardConfig {
-  const r = obj(raw);
+  const r = { ...obj(raw) };
+  if (r.view === 'status' && r.template === undefined) r.template = 'buffered';
   if (!r.template) throw new Error('Heat Pump 3D Card: "template" is required.');
   if (!TEMPLATES.includes(r.template)) {
     throw new Error(`Heat Pump 3D Card: unknown template "${r.template}". Use one of: ${TEMPLATES.join(', ')}.`);
@@ -164,6 +166,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
   return {
     type: r.type,
     template: r.template,
+    view: r.view === 'status' ? 'status' : 'plant',
     preset: typeof r.preset === 'string' ? r.preset : 'generic',
     unit: { kind: obj(r.unit).kind === 'monobloc' ? 'monobloc' : 'split' },
     dhw: { litres: Number(obj(r.dhw).litres) || 300, immersion: obj(r.dhw).immersion === true },

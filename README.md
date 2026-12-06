@@ -91,6 +91,10 @@ circuits:
 
 Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still work. The card turns them into zones.
 
+## Start with one reading
+
+New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **3D plant room** in the editor when the buffered split-system layout matches your installation. Existing cards keep their 3D view unless you change the display setting.
+
 ## COP and sensor setup
 
 See the [COP monitoring guide](docs/cop-monitoring.md) for what to map in Home Assistant and which meters support live or period COP.

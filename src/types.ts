@@ -7,5 +7,6 @@ export interface HassEntity {
 
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
+  entities?: Record<string, { device_id?: string | null; translation_key?: string | null }>;
   config?: { unit_system?: { temperature?: string } };
 }

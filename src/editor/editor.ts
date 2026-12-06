@@ -299,13 +299,62 @@ export class HeatPump3dCardEditor extends LitElement {
       <button class="add" ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(this._config))}>+ Add statistic</button>`;
   }
 
+  private _quickSetup() {
+    const entities = this._config.entities ?? {};
+    const device = this.hass?.entities?.[entities.duty]?.device_id
+      ?? this.hass?.entities?.[entities.flow_temp]?.device_id;
+    const siblings = device ? Object.entries(this.hass?.entities ?? {})
+      .filter(([, entry]) => entry.device_id === device) : [];
+    const fields = [
+      { role: 'duty', label: 'Operating mode', domains: ['sensor', 'select', 'input_select'],
+        keys: ['operating_mode', 'operating_state', 'heat_pump_mode', 'duty'] },
+      { role: 'flow_temp', label: 'Supply water temperature', domains: ['sensor'],
+        keys: ['flow_temperature', 'leaving_water_temperature', 'supply_temperature', 'supply_water_temperature'] },
+    ] as const;
+
+    return html`<section class="quick-setup">
+      <p class="hint">Pick either reading to get started. Add the other when it’s available.</p>
+      ${fields.map(({ role, label, domains, keys }) => {
+        const value = typeof entities[role] === 'string' ? entities[role] : '';
+        const candidates = value ? [] : siblings.filter(([id, entry]) => {
+          const state = this.hass?.states[id];
+          return state != null && keys.some((key) => key === entry.translation_key)
+            && (role === 'flow_temp' ? state.attributes.device_class === 'temperature'
+              : id.startsWith('select.') || state.attributes.device_class === 'enum');
+        });
+        const suggestion = candidates.length === 1 ? candidates[0][0] : undefined;
+        const reading = this.hass?.states[value];
+        const shown = reading && !['unknown', 'unavailable'].includes(reading.state)
+          ? [reading.state, reading.attributes.unit_of_measurement].filter(Boolean).join(' ') : 'No reading';
+        return html`<div class="field" data-quick-field=${role}>
+          <div>${label}</div>
+          ${this._entity(value, [...domains], (next) => this.updateConfig(['entities', role], next || undefined))}
+          ${value ? html`<p class="hint">${shown}</p>` : nothing}
+          ${suggestion ? html`<button type="button" class="add"
+            @click=${() => this.updateConfig(['entities', role], suggestion)}>
+            Use ${this.hass?.states[suggestion]?.attributes.friendly_name ?? suggestion}
+          </button>` : nothing}
+        </div>`;
+      })}
+    </section>`;
+  }
+
   render() {
     const t = this._tab;
-    return html`
+    const view = this._config.view === 'status' ? 'status' : 'plant';
+    const tabs = html`
       ${this._tabBar()}
       <div id="panel" role="tabpanel" aria-labelledby="tab-${t}">
         ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab() : this._sections(TAB_FIELDS[t])}
       </div>`;
+    return html`
+      <div class="field">Display
+        ${this._segment(['status', 'plant'] as const, { status: 'Simple status', plant: '3D plant room' }, view,
+          (next) => this.updateConfig(['view'], next))}
+      </div>
+      ${view === 'status'
+        ? html`${this._quickSetup()}<details><summary>Additional readings and 3D options</summary>${tabs}</details>`
+        : tabs}`;
   }
 }
 

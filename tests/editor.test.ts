@@ -306,3 +306,47 @@ describe('options editor', () => {
     ed.remove();
   });
 });
+
+describe('simple status', () => {
+  it('displays one temperature without mounting a plant scene', async () => {
+    const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+    card.setConfig({ view: 'status', entities: { flow_temp: 'sensor.supply' } });
+    card.hass = { states: { 'sensor.supply': { entity_id: 'sensor.supply', state: '31.5', attributes: { unit_of_measurement: '°C' } } } };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    expect(card.shadowRoot?.textContent).toContain('31.5 °C');
+    expect(card.shadowRoot?.textContent).not.toContain('Heating COP');
+    expect(card.shadowRoot?.querySelector('.stage')).toBeNull();
+    card.remove();
+  });
+
+  it('defaults legacy configs to the 3D plant', () => {
+    expect(validateConfig({ template: 'buffered' }).view).toBe('plant');
+    expect(validateConfig(HeatPump3dCard.getStubConfig()).view).toBe('status');
+  });
+
+  it('suggests a compatible reading on the same device without silently applying it', async () => {
+    const ed = await mountEditor({ view: 'status', entities: { duty: 'sensor.mode' } });
+    const make = (entity_id: string, state: string, attributes = {}) => ({ entity_id, state, attributes });
+    Object.assign(ed, { hass: {
+      states: {
+        'sensor.mode': make('sensor.mode', 'Heating'),
+        'sensor.supply': make('sensor.supply', '31.5', { friendly_name: 'Supply probe', device_class: 'temperature' }),
+        'sensor.other': make('sensor.other', '21.5', { friendly_name: 'Other probe', device_class: 'temperature' }),
+      },
+      entities: {
+        'sensor.mode': { device_id: 'heat-pump' },
+        'sensor.supply': { device_id: 'heat-pump', translation_key: 'flow_temperature' },
+        'sensor.other': { device_id: 'different-device', translation_key: 'flow_temperature' },
+      },
+    } });
+    const added = configEvents(ed);
+    await ed.updateComplete;
+    expect(ed.shadowRoot?.textContent).toContain('Heating');
+    expect(buttonByText(ed, 'Use Other probe')).toBeUndefined();
+    expect(added).toHaveLength(0);
+    buttonByText(ed, 'Use Supply probe')?.click();
+    expect(added.at(-1)?.entities.flow_temp).toBe('sensor.supply');
+    ed.remove();
+  });
+});

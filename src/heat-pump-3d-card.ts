@@ -3,6 +3,8 @@ import type { HomeAssistant } from './types';
 import { validateConfig, type HeatPumpCardConfig } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
+import { formatCop, formatPower, formatTemp, MODE_LABEL } from './ui/format';
+import { readText } from './state/read';
 import './ui/hud';
 import './editor/editor';
 
@@ -12,7 +14,7 @@ const readEngineer = (): boolean => {
 };
 
 export class HeatPump3dCard extends LitElement {
-  static properties = { _error: { state: true }, _state: { state: true }, _engineer: { state: true } };
+  static properties = { _config: { state: true }, _error: { state: true }, _state: { state: true }, _engineer: { state: true } };
   private _state?: PlantState;
   private _engineer = readEngineer();
 
@@ -27,6 +29,12 @@ export class HeatPump3dCard extends LitElement {
   static styles = css`
     :host { display: block; }
     ha-card { overflow: hidden; background: #070a12; }
+    .status { padding: 16px; background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--primary-text-color, #222); }
+    .status h2 { margin: 0 0 8px; font-size: 1rem; }
+    .status p { margin: 0; color: var(--secondary-text-color, #555); }
+    .readings { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0 0; }
+    .readings dt { font-size: 0.8rem; color: var(--secondary-text-color, #555); }
+    .readings dd { margin: 2px 0 0; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
     .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; }
     /* top-right under the mode pill: always inside the visible part of the card, however it is cropped */
     .engbtn { position: absolute; right: 20px; top: 58px; z-index: 3; font: 600 12px system-ui, sans-serif;
@@ -72,7 +80,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   getCardSize(): number {
-    return 8;
+    return this._config?.view === 'status' ? 3 : 8;
   }
 
   /** HA visual editor. */
@@ -84,6 +92,7 @@ export class HeatPump3dCard extends LitElement {
   static getStubConfig(): Record<string, unknown> {
     return {
       type: 'custom:heat-pump-3d-card',
+      view: 'status',
       template: 'buffered',
       unit: { kind: 'split' },
       dhw: { litres: 300, immersion: false },
@@ -98,7 +107,9 @@ export class HeatPump3dCard extends LitElement {
 
   /** Sections view: the hero wants the full width. */
   getGridOptions(): Record<string, unknown> {
-    return { columns: 'full', rows: 8, min_rows: 6 };
+    return this._config?.view === 'status'
+      ? { columns: 6, rows: 'auto', min_columns: 3 }
+      : { columns: 'full', rows: 8, min_rows: 6 };
   }
 
   connectedCallback(): void {
@@ -117,7 +128,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   private async _maybeMount(): Promise<void> {
-    if (this._engine || this._mounting || this._error || !this.isConnected || !this._config) return;
+    if (this._engine || this._mounting || this._error || !this.isConnected || !this._config || this._config.view === 'status') return;
     const host = this.renderRoot.querySelector<HTMLElement>('.stage');
     if (!host) return;
     this._mounting = true;
@@ -161,7 +172,34 @@ export class HeatPump3dCard extends LitElement {
     try { localStorage.setItem(ENGINEER_KEY, this._engineer ? '1' : '0'); } catch { /* storage may be blocked */ }
   }
 
+  private _statusView() {
+    const s = this._state;
+    const e = this._config?.entities;
+    const rawMode = this._hass ? readText(this._hass, e?.duty) : null;
+    const mode = s && s.mode !== 'unknown' ? MODE_LABEL[s.mode] : rawMode;
+    const readings = [
+      ['Supply water', s?.temps.flow, formatTemp],
+      ['Return water', s?.temps.ret, formatTemp],
+      ['Hot water', s?.temps.dhwTop, formatTemp],
+      ['Electricity in', s?.kpi.powerKw, formatPower],
+      [s?.kpi.copReported ? 'Reported COP' : 'Heating COP', s?.kpi.cop, formatCop],
+    ] as const;
+    const available = readings.filter(([, value]) => value != null);
+
+    return html`<ha-card><section class="status">
+      <h2>Heat pump status</h2>
+      ${mode ? html`<p>${mode}</p>` : nothing}
+      ${available.length ? html`<dl class="readings">
+        ${available.map(([label, value, format]) => html`<div><dt>${label}</dt><dd>${format(value ?? null)}</dd></div>`)}
+      </dl>` : nothing}
+      ${!mode && !available.length ? html`<p>${e?.duty || e?.flow_temp
+        ? 'Waiting for a reading from the selected entities.'
+        : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
+    </section></ha-card>`;
+  }
+
   render() {
+    if (this._config?.view === 'status') return this._statusView();
     return html`<ha-card>
       ${this._error ? html`<div class="error">Heat Pump 3D Card could not load: ${this._error}</div>` : nothing}
       <div class="stage ${this._engineer ? 'eng' : ''}" ?hidden=${!!this._error}>
