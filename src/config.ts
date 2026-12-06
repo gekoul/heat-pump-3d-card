@@ -66,7 +66,8 @@ export interface HeatPumpCardConfig {
     defrost: 'included' | 'excluded' | 'unknown';
     water: boolean;
     heat_pump_only: boolean;
-    periods: Partial<Record<CopPeriod, EnergyPair>>;
+    flat_rate?: { price: number; currency: string };
+    periods: Partial<Record<CopPeriod, EnergyPair & { cost?: string }>>;
   };
   mixing_valve: boolean;
   secondary_pump: boolean;
@@ -195,6 +196,10 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
   };
   const div = obj(rules.diverter);
   const efficiency = obj(r.efficiency);
+  const rate = obj(efficiency.flat_rate);
+  const currency = str(rate.currency)?.trim().toUpperCase();
+  const flatRate = typeof rate.price === 'number' && Number.isFinite(rate.price) && rate.price >= 0
+    && currency && /^[A-Z]{3}$/.test(currency) ? { price: rate.price, currency } : undefined;
   const periods = obj(efficiency.periods);
 
   return {
@@ -218,11 +223,13 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
       defrost: efficiency.defrost === 'included' || efficiency.defrost === 'excluded' ? efficiency.defrost : 'unknown',
       water: efficiency.water === true,
       heat_pump_only: efficiency.heat_pump_only === true,
+      ...(flatRate ? { flat_rate: flatRate } : {}),
       periods: Object.fromEntries(COP_PERIODS.flatMap((period) => {
         const pair = obj(periods[period]);
         const heat = str(pair.heat);
         const electricity = str(pair.electricity);
-        return heat || electricity ? [[period, { heat, electricity }]] : [];
+        const cost = str(pair.cost)?.trim() || undefined;
+        return heat || electricity || cost ? [[period, { heat, electricity, ...(cost ? { cost } : {}) }]] : [];
       })),
     },
     mixing_valve: r.mixing_valve === true,

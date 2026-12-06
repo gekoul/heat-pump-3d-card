@@ -423,7 +423,7 @@ it('shows metered period COP and scope in the simple status card', async () => {
   document.body.appendChild(card);
   await card.updateComplete;
   const panel = card.shadowRoot?.querySelector('.period-cop');
-  expect(panel?.textContent).toContain('Today · COP 3.00');
+  expect(panel?.querySelector('summary')?.textContent?.replace(/\s+/g, ' ')).toContain('Today Electricity 12 kWh Heat 36 kWh COP 3.00');
   expect(panel?.textContent).toContain('Heat pump and pumps · Defrost losses excluded');
   card.remove();
 });
