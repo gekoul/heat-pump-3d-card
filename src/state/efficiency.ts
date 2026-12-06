@@ -21,13 +21,15 @@ export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeA
     const heatReset = Date.parse(String(heat?.attributes.last_reset ?? ''));
     const electricityReset = Date.parse(String(electricity?.attributes.last_reset ?? ''));
     const verifiedReset = Number.isFinite(heatReset) && Number.isFinite(electricityReset);
+    // Utility Meters can record the same scheduled reset a few milliseconds apart.
+    const matchingReset = Math.abs(heatReset - electricityReset) < 1000;
     let detail: string;
     let cop: number | null = null;
     if (!pair.heat || !pair.electricity) detail = 'Select both energy counters';
     else if (pair.heat === pair.electricity) detail = 'Use separate heat and electricity counters';
     else if (heatKwh === null || electricityKwh === null) detail = 'A reading is unavailable or has incompatible energy units';
     else if (heat?.attributes.status === 'paused' || electricity?.attributes.status === 'paused') detail = 'A meter is paused';
-    else if (verifiedReset && heatReset !== electricityReset) detail = 'Meters started their periods at different times';
+    else if (verifiedReset && !matchingReset) detail = 'Meters started their periods at different times';
     else if (heatKwh < 0 || electricityKwh <= 0) detail = 'Needs nonnegative heating energy and positive electricity';
     else {
       const ratio = heatKwh / electricityKwh;
