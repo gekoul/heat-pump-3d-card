@@ -5,7 +5,7 @@ name: Release dashboard card
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/release.yml]
+    paths: [package.json, .github/workflows/release.yml]
     tags: ['v*']
   workflow_dispatch:
 

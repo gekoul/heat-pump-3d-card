@@ -1,5 +1,26 @@
 # COP monitoring
 
+## Which route should I use?
+
+1. **Your integration already reports COP.** In **Heat pump → Readings → COP sensor**, select the unitless COP entity. Confirm in the integration documentation whether it reports live COP or an average. Use the Floor stats tab instead for an existing daily or monthly COP value.
+2. **Your integration reports live heat output and electricity.** Map **Heat output** to thermal power and **Electrical power** to the heat pump electrical input. Both must be live W or kW readings covering the same equipment. Example: 5.4 kW of heat divided by 1.8 kW of electricity gives COP 3.0.
+3. **You have a flow sensor and two temperature probes.** Map **Supply water temperature** and **Return water temperature** to the same hydraulic circuit. In **Efficiency**, map **Measured primary flow rate** and enable the water formula only for a water loop. Map electrical input separately. The calculation uses water flow × temperature difference × water heat capacity, approximately 0.0698 × L/min × ΔT in kW. Flow can be supplied in L/min, L/h, L/s or m³/h. At 20 L/min and 4 °C difference, the result is about 5.58 kW. Use a meter calibrated for the fluid if the loop contains glycol.
+4. **You want daily, monthly or seasonal COP.** Pair thermal and electrical energy counters under **Efficiency**. Use cumulative meter readings as the input to period helpers, not as the period figures themselves, unless they already reset on the required schedule.
+
+You can start with one temperature or operating-mode entity. If you have electrical power alone, the card can show power but cannot calculate COP. A configured fixed flow rate can display an estimate of thermal transfer and is deliberately excluded from live COP.
+
+## Finding entities in your integration
+
+Open **Settings → Devices & services → Entities** and filter by the integration or device. Use **Developer tools → States** to inspect the unit, current value and attributes. Watch how each candidate behaves during space heating and cylinder charging. Select actual readings instead of target temperatures, and keep heating-only, hot-water-only and whole-unit values separate.
+
+| Integration or source | What to look for |
+| --- | --- |
+| Panasonic Aquarea via HeishaMon | Search for water inlet and outlet temperatures, pump flow, thermal production and power consumption. Check which values refer to heating, hot water or cooling. Some supported models expose additional, more precise power topics. [HeishaMon](https://github.com/HeishaMon/HeishaMon) |
+| OEM or service-bus telemetry | Search for COP, heat generated, energy consumed, inlet/return, outlet/supply and water flow. Availability and whether the values are estimated vary by model and integration. A counter labeled heating energy may exclude cylinder charging. |
+| Separate heat meter and electricity meter | Look for live thermal power and thermal energy from the heat meter, and active watts and imported energy from the dedicated electrical meter. M-Bus or Modbus integrations can expose these registers when the equipment supports them. [OpenEnergyMonitor metering guide](https://docs.openenergymonitor.org/applications/heatpump.html) |
+
+An install with a whole-house meter and a radiator-branch heat meter does not have a matched pair. Check the physical meter location and included feeds before trusting a ratio. HA entity IDs in the example below are placeholders.
+
 ## Start with the sensors you have
 
 The buffered layout works without COP, energy meters, or room sensors. For a useful first view, map the heat pump mode or supply water temperature in the **Heat pump** tab. Add return temperature, cylinder temperature, pump status and room readings as they become available. An active heating call and a running pump can suggest circulation. The card labels that zone flow as estimated.
@@ -49,6 +70,15 @@ The card accepts Wh, kWh or MWh and converts both totals to kWh. It suppresses t
 
 For a period helper, divide useful thermal energy delivered by electrical energy consumed over the same period and measurement scope. For example, 36 kWh of thermal energy divided by 12 kWh of electricity gives a COP of 3.0. Use the ratio of period totals, with a missing result when there is no valid denominator. Keep cooling energy separate from heating and include defrost losses in heating totals when your metering supports it.
 
+To create matching daily helpers, go to **Settings → Devices & services → Helpers → Create helper → Utility Meter**. Create one from the thermal-energy source and another from the electricity source. Give both the same cycle, rollover time and offset. Repeat for monthly totals if needed. If the source is live power only, first create an **Integral** helper for each power sensor to generate energy, then use those as the Utility Meter sources. Check the units at each step. For net heat that can fall during defrost, use a helper configured to preserve signed changes, or a suitable net thermal counter from the meter.
+
 Prefer native cumulative meters. Home Assistant's Integral helper can convert live power to energy when a power sensor is the only source. Its Utility Meter helper can produce period totals. Use equal boundaries for both period meters and review resets or gaps before comparing results.
 
 [OpenEnergyMonitor heat-pump metering](https://docs.openenergymonitor.org/applications/heatpump.html) · [Home Assistant Integral helper](https://www.home-assistant.io/integrations/integration/) · [Home Assistant Utility Meter](https://www.home-assistant.io/integrations/utility_meter/)
+
+## Commissioning and troubleshooting
+
+- **Live COP is blank.** Check that both power readings are positive, use W or kW, and describe the same equipment. Live heating COP is suppressed during recognized cooling, defrost and auxiliary heat. For hybrid layouts, confirm dedicated heat-pump metering in Efficiency.
+- **Period COP is blank.** Expand the period on the card. Check both entity selections, energy units, pause state, reset times and whether the electrical total is above zero. If both tools expose reset times, the card requires them to match.
+- **COP seems too high or low.** Check W versus kW, Wh versus kWh, supply and return sensor placement, and which feeds include pumps or backup heating. A heat meter on one branch needs the matching electrical scope. Use the underlying readings and histories to investigate. The card does not compensate for meter lag or fill gaps in the source data.
+- **Defrost or cooling changes the sign.** Keep cooling separate from heating totals. Confirm whether your thermal meter records heat taken back during defrost and set the defrost option accordingly. The flag documents what your inputs include. It does not subtract missing defrost energy.
