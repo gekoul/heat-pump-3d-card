@@ -2,9 +2,8 @@
 
 A Home Assistant dashboard card that shows a heat-pump installation as an interactive 3D cutaway. The buffered split-system layout shows the outdoor and indoor units, hot-water cylinder, buffer tank, valves, pumps and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation.
 
-## Install through HACS or Home Assistant Marketplace
+## Install through Home Assistant Marketplace  (former HACS)
 
-[![Open Heat Pump 3D Card in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gekoul&repository=heat-pump-3d-card&category=plugin)
 [![Open Heat Pump 3D Card in Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=gekoul&repository=heat-pump-3d-card&category=plugin)
 
 1. Open the link for your store and select **Open link**. Confirm adding the custom repository if prompted.
