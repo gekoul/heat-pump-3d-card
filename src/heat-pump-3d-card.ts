@@ -35,6 +35,14 @@ export class HeatPump3dCard extends LitElement {
     .readings { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0 0; }
     .readings dt { font-size: 0.8rem; color: var(--secondary-text-color, #555); }
     .readings dd { margin: 2px 0 0; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+    .schematic { margin-top: 16px; }
+    .schematic h3 { margin: 0 0 8px; font-size: 0.9rem; }
+    .pipe-node { border: 1px solid var(--divider-color, #bbb); border-radius: 8px; padding: 8px 12px; }
+    .pipe-link { padding: 4px 12px; color: var(--secondary-text-color, #555); font-size: 0.8rem; }
+    .branches { display: grid; gap: 8px; margin: 8px 0; padding: 0; list-style: none; }
+    .branches > li[data-active] { border-inline-start: 4px solid var(--primary-color, #1976d2); }
+    .branches > li > span { display: block; font-size: 0.8rem; color: var(--secondary-text-color, #555); }
+    .emitters { padding-inline-start: 18px; margin: 6px 0 0; font-size: 0.85rem; }
     .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; }
     /* top-right under the mode pill: always inside the visible part of the card, however it is cropped */
     .engbtn { position: absolute; right: 20px; top: 58px; z-index: 3; font: 600 12px system-ui, sans-serif;
@@ -80,7 +88,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   getCardSize(): number {
-    return this._config?.view === 'status' ? 3 : 8;
+    return this._config?.view === 'status' ? 3 : this._config?.template === 'direct' ? 5 : 8;
   }
 
   /** HA visual editor. */
@@ -109,7 +117,8 @@ export class HeatPump3dCard extends LitElement {
   getGridOptions(): Record<string, unknown> {
     return this._config?.view === 'status'
       ? { columns: 6, rows: 'auto', min_columns: 3 }
-      : { columns: 'full', rows: 8, min_rows: 6 };
+      : this._config?.template === 'direct' ? { columns: 'full', rows: 'auto' }
+        : { columns: 'full', rows: 8, min_rows: 6 };
   }
 
   connectedCallback(): void {
@@ -128,7 +137,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   private async _maybeMount(): Promise<void> {
-    if (this._engine || this._mounting || this._error || !this.isConnected || !this._config || this._config.view === 'status') return;
+    if (this._engine || this._mounting || this._error || !this.isConnected || !this._config || this._config.view === 'status' || this._config.template === 'direct') return;
     const host = this.renderRoot.querySelector<HTMLElement>('.stage');
     if (!host) return;
     this._mounting = true;
@@ -172,7 +181,43 @@ export class HeatPump3dCard extends LitElement {
     try { localStorage.setItem(ENGINEER_KEY, this._engineer ? '1' : '0'); } catch { /* storage may be blocked */ }
   }
 
-  private _statusView() {
+  private _directSchematic(cfg: HeatPumpCardConfig) {
+    const s = this._state;
+    const primary = s?.primaryFlow;
+    const branches = [
+      { route: 'heating', name: 'Space heating emitters' },
+      ...(cfg.dhw.enabled ? [{ route: 'dhw', name: 'Hot-water cylinder' }] : []),
+    ];
+
+    return html`<section class="schematic" aria-label="Direct system pipework">
+      <h3>Direct to emitters</h3>
+      <div class="pipe-node">${cfg.unit.kind === 'monobloc' ? 'Monobloc heat pump' : 'Split heat pump and indoor hydro unit'}</div>
+      <div class="pipe-link">Supply ↓</div>
+      ${cfg.dhw.enabled ? html`<div class="pipe-node">Diverter valve · ${s?.diverter === 'dhw' ? 'Hot water'
+        : s?.diverter === 'heating' ? 'Space heating' : 'Position unknown'}</div>` : nothing}
+      <ul class="branches">
+        ${branches.map(({ route, name }) => {
+          const active = primary === true && s?.diverter === route;
+          return html`<li class="pipe-node" ?data-active=${active}>
+            <strong>${name}</strong>
+            <span>${active ? 'Estimated circulation'
+              : primary == null ? 'No flow data'
+              : primary && s?.diverter == null ? 'Route unknown' : 'No active route indicated'}</span>
+            ${route === 'heating' && cfg.zones.length ? html`<ul class="emitters">
+              ${cfg.zones.map((zone, i) => html`<li>${zone.name || `Zone ${i + 1}`}
+                ${s?.zones[i] ? html`<span> · ${s.zones[i].label}${s.zones[i].temp !== null ? ' · ' + formatTemp(s.zones[i].temp) : ''}</span>` : nothing}
+              </li>`)}
+            </ul>` : nothing}
+          </li>`;
+        })}
+      </ul>
+      <div class="pipe-link">Shared return ↓</div>
+      ${cfg.inline_volumiser ? html`<div class="pipe-node">Inline volumiser</div><div class="pipe-link">↓</div>` : nothing}
+      <div class="pipe-node">Back to heat pump</div>
+    </section>`;
+  }
+
+  private _statusView(schematic?: HeatPumpCardConfig) {
     const s = this._state;
     const e = this._config?.entities;
     const rawMode = this._hass ? readText(this._hass, e?.duty) : null;
@@ -195,11 +240,13 @@ export class HeatPump3dCard extends LitElement {
       ${!mode && !available.length ? html`<p>${e?.duty || e?.flow_temp
         ? 'Waiting for a reading from the selected entities.'
         : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
+      ${schematic ? this._directSchematic(schematic) : nothing}
     </section></ha-card>`;
   }
 
   render() {
     if (this._config?.view === 'status') return this._statusView();
+    if (this._config?.template === 'direct') return this._statusView(this._config);
     return html`<ha-card>
       ${this._error ? html`<div class="error">Heat Pump 3D Card could not load: ${this._error}</div>` : nothing}
       <div class="stage ${this._engineer ? 'eng' : ''}" ?hidden=${!!this._error}>

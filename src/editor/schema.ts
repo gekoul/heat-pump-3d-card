@@ -104,7 +104,7 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
     { fields: [
       { field: { name: 'template', label: 'Layout', selector: { select: { mode: 'dropdown', options: [
         { value: 'buffered', label: 'Buffer + hot water cylinder (T1)' },
-        { value: 'direct', label: 'Direct to emitters (coming soon)' },
+        { value: 'direct', label: 'Direct to emitters (2D schematic)' },
         { value: 'heating_only', label: 'Heating only (coming soon)' }] } } }, path: ['template'] },
       { field: { name: 'unit_kind', label: 'Heat pump type', selector: { select: { mode: 'dropdown', options: [
         { value: 'split', label: 'Split (outdoor + hydro unit)' }, { value: 'monobloc', label: 'Monobloc (coming soon)' }] } } }, path: ['unit', 'kind'] },

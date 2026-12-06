@@ -252,7 +252,7 @@ export class HeatPump3dCardEditor extends LitElement {
           aria-controls=${open ? `zone-body-${i}` : nothing} @click=${stop(toggle)}>
           <span class="icon" aria-hidden="true">${this._icon(type)}</span>
           <span class="text"><span class="name">${z.name || `Zone ${i + 1}`}</span>
-            <span class="sub">${TYPE_LABELS[type]} · ${CIRCUIT_LABELS[circuit]} circuit</span></span>
+            <span class="sub">${TYPE_LABELS[type]} · ${this._config.template === 'direct' ? 'Primary' : CIRCUIT_LABELS[circuit]} circuit</span></span>
           <span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span>
         </button>
         <span class="btns">
@@ -266,8 +266,8 @@ export class HeatPump3dCardEditor extends LitElement {
           @change=${(e: Event) => this._commit(setZoneField(this._config, i, 'name', (e.target as HTMLInputElement).value))} /></label>
         <div class="field" data-zone-field="type">Type
           ${this._segment(ZONE_TYPES, TYPE_LABELS, type, (t) => this._commit(setZoneType(this._config, i, t)))}</div>
-        <div class="field" data-zone-field="circuit">Circuit
-          ${this._segment(CIRCUITS, CIRCUIT_LABELS, circuit, (v) => this._commit(setZoneField(this._config, i, 'circuit', v)))}</div>
+        ${this._config.template === 'direct' ? nothing : html`<div class="field" data-zone-field="circuit">Circuit
+          ${this._segment(CIRCUITS, CIRCUIT_LABELS, circuit, (v) => this._commit(setZoneField(this._config, i, 'circuit', v)))}</div>`}
         <div class="field" data-zone-field="control">Control (valve, switch or thermostat)
           ${this._entity(control, zoneEntityDomains(type), (v) => this._commit(setZoneField(this._config, i, 'control', v)))}</div>
         ${type === 'fan_coil' ? html`<div class="field" data-zone-field="valve">Valve (optional)
@@ -297,6 +297,17 @@ export class HeatPump3dCardEditor extends LitElement {
         <input .value=${s.name ?? ''} placeholder="Name (optional)" @change=${(e: Event) => this.updateConfig(['statistics', i, 'name'], (e.target as HTMLInputElement).value || undefined)} />
         <button title="Remove" aria-label="Remove" @click=${() => this._commit(removeStat(this._config, i))}>✕</button></div>`)}
       <button class="add" ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(this._config))}>+ Add statistic</button>`;
+  }
+
+  private _directEquipment() {
+    return html`
+      <label class="field"><input type="checkbox" .checked=${this._config.inline_volumiser === true}
+        @change=${(e: Event) => this.updateConfig(['inline_volumiser'], (e.target as HTMLInputElement).checked)} />
+        Inline volumiser on the shared return</label>
+      <label class="field"><input type="checkbox" .checked=${this._config.dhw?.enabled === true}
+        @change=${(e: Event) => this.updateConfig(['dhw', 'enabled'], (e.target as HTMLInputElement).checked)} />
+        Hot-water cylinder with a diverter valve</label>
+      ${this._config.dhw?.enabled === true ? this._sections(TAB_FIELDS.tanks.slice(0, 1)) : nothing}`;
   }
 
   private _quickSetup() {
@@ -345,11 +356,15 @@ export class HeatPump3dCardEditor extends LitElement {
     const tabs = html`
       ${this._tabBar()}
       <div id="panel" role="tabpanel" aria-labelledby="tab-${t}">
-        ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab() : this._sections(TAB_FIELDS[t])}
+        ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
+          : this._config.template === 'direct' && t === 'tanks' ? this._directEquipment()
+          : this._config.template === 'direct' && t === 'circuits'
+            ? html`<p class="hint">All emitters use the primary circuit. Map its pump in the Heat pump tab.</p>`
+            : this._sections(TAB_FIELDS[t])}
       </div>`;
     return html`
       <div class="field">Display
-        ${this._segment(['status', 'plant'] as const, { status: 'Simple status', plant: '3D plant room' }, view,
+        ${this._segment(['status', 'plant'] as const, { status: 'Simple status', plant: 'Plant layout' }, view,
           (next) => this.updateConfig(['view'], next))}
       </div>
       ${view === 'status'

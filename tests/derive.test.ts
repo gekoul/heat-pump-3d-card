@@ -312,3 +312,30 @@ describe('telemetry confidence', () => {
     expect(kpi.cop).toBeCloseTo(3.27, 2);
   });
 });
+
+describe('direct-to-emitters layout', () => {
+  const runningPump = 'binary_sensor.primary_pump';
+  const zones = [
+    { name: 'Floor', type: 'underfloor', control: ZONES[1] },
+    { name: 'Radiator', type: 'radiator', control: ZONES[3] },
+  ];
+
+  it('uses the same primary pump for every emitter without a secondary pump', () => {
+    const c = cfg({ template: 'direct', zones }, { ...E, duty: undefined, primary_pump: runningPump });
+    const s = deriveState(c, withOverrides([[runningPump, 'on']]));
+    expect(s.diverter).toBe('heating');
+    expect(s.secondaryFlow).toBeNull();
+    expect(s.directFlow).toBeNull();
+    expect(s.zones.map(z => z.flowing)).toEqual([true, true]);
+  });
+
+  it('keeps space heating neutral during cylinder charging or an unknown valve position', () => {
+    const c = cfg({ template: 'direct', dhw: { enabled: true }, zones }, { ...E, primary_pump: runningPump });
+    const charging = deriveState(c, withOverrides([[runningPump, 'on'], [E.duty, 'DHW']]));
+    expect(charging.diverter).toBe('dhw');
+    expect(charging.zones.every(z => !z.flowing)).toBe(true);
+    const unknown = deriveState(c, withOverrides([[runningPump, 'on'], [E.duty, 'unavailable']]));
+    expect(unknown.diverter).toBeNull();
+    expect(unknown.zones.every(z => !z.flowing)).toBe(true);
+  });
+});

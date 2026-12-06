@@ -93,7 +93,31 @@ Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still wor
 
 ## Start with one reading
 
-New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **3D plant room** in the editor when the buffered split-system layout matches your installation. Existing cards keep their 3D view unless you change the display setting.
+New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the buffered split-system 3D view or the direct-to-emitters 2D schematic. Existing cards keep their 3D view unless you change the display setting.
+
+## Direct to emitters
+
+In the editor choose **Display → Plant layout**, then **Heat pump → Direct to emitters (2D schematic)**. All zones share the primary circuit. Map **Primary pump** if its status is available. The card can infer circulation from the compressor signal when a pump reading is absent.
+
+In **Tanks**, add an inline volumiser only if it is installed on the shared return. Enable the cylinder option for a hot-water branch fed by a diverter valve. When valve position or duty cannot identify the active branch, the schematic shows it as unknown.
+
+```yaml
+type: custom:heat-pump-3d-card
+view: plant
+template: direct
+unit:
+  kind: monobloc
+inline_volumiser: false
+dhw:
+  enabled: false
+entities:
+  flow_temp: sensor.heat_pump_supply
+  primary_pump: binary_sensor.heat_pump_circulation
+zones:
+  - name: Living room
+    type: radiator
+    control: climate.living_room
+```
 
 ## COP and sensor setup
 

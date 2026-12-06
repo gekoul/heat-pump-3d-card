@@ -93,10 +93,11 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   const dutyRoute = routeDuty && dhwValues.includes(routeDuty) ? 'dhw'
     : routeDuty === 'dhw' ? 'dhw'
     : routeDuty === 'heating' || routeDuty === 'buffer' || routeDuty === 'cooling' ? 'heating' : null;
-  const diverter: PlantState['diverter'] = e.diverter
+  const directHeatingOnly = cfg.template === 'direct' && !cfg.dhw.enabled;
+  const diverter: PlantState['diverter'] = directHeatingOnly ? 'heating' : e.diverter
     ? (position === null ? null : position ? 'dhw' : 'heating')
     : dutyRoute;
-  reasons.diverter = diverter === null ? 'route unknown'
+  reasons.diverter = directHeatingOnly ? 'single route to emitters' : diverter === null ? 'route unknown'
     : (e.diverter ? 'valve feedback → ' : 'inferred from duty → ') + diverter;
 
   const dt = temps.flow !== null && temps.ret !== null ? temps.flow - temps.ret : null;
@@ -135,7 +136,8 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   }
 
   // Direct circuit pump: a power sensor (W/kW/MW) over a threshold, or an on/off entity.
-  const usesDirect = cfg.zones.some((z) => z.circuit === 'direct');
+  const directPlant = cfg.template === 'direct';
+  const usesDirect = !directPlant && cfg.zones.some((z) => z.circuit === 'direct');
   let directFlow: boolean | null = null;
   if (usesDirect) {
     const dr = cfg.circuits.direct;
@@ -156,7 +158,8 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     : primaryFlow === true && diverter === 'heating';
   const zones: ZoneState[] = cfg.zones.map((z, i) => {
     const ctl = readControl(hass, z.control);
-    const moving = z.circuit === 'direct' ? directFlow === true : mixedMoving;
+    const moving = directPlant ? primaryFlow === true && diverter === 'heating'
+      : z.circuit === 'direct' ? directFlow === true : mixedMoving;
     const valve = z.type === 'fan_coil' && z.valve ? readOnOff(hass, z.valve) : null;
     const flowing = z.type === 'fan_coil'
       ? (z.valve ? valve === true : true) && moving

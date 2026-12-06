@@ -34,8 +34,9 @@ export interface HeatPumpCardConfig {
   view: 'status' | 'plant';
   preset: string;
   unit: { kind: 'split' | 'monobloc' };
-  dhw: { litres: number; immersion: boolean };
+  dhw: { litres: number; immersion: boolean; enabled: boolean };
   buffer: { litres: number };
+  inline_volumiser: boolean;
   mixing_valve: boolean;
   secondary_pump: boolean;
   /** Heat emitters, one entry per zone (max 8). Legacy `emitters`/`entities.zones` lists are migrated into this. */
@@ -169,8 +170,13 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     view: r.view === 'status' ? 'status' : 'plant',
     preset: typeof r.preset === 'string' ? r.preset : 'generic',
     unit: { kind: obj(r.unit).kind === 'monobloc' ? 'monobloc' : 'split' },
-    dhw: { litres: Number(obj(r.dhw).litres) || 300, immersion: obj(r.dhw).immersion === true },
+    dhw: {
+      litres: Number(obj(r.dhw).litres) || 300,
+      immersion: obj(r.dhw).immersion === true,
+      enabled: r.template === 'direct' ? obj(r.dhw).enabled === true : r.template === 'buffered',
+    },
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
+    inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
     mixing_valve: r.mixing_valve === true,
     secondary_pump: r.secondary_pump !== false && r.template === 'buffered',
     zones,

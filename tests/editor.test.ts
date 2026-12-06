@@ -350,3 +350,26 @@ describe('simple status', () => {
     ed.remove();
   });
 });
+
+describe('direct schematic', () => {
+  it('draws the configured cylinder and inline return volumiser without mounting WebGL', async () => {
+    const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+    card.setConfig({ template: 'direct', unit: { kind: 'monobloc' }, dhw: { enabled: true }, inline_volumiser: true,
+      entities: { duty: 'sensor.duty', primary_pump: 'binary_sensor.pump' } });
+    card.hass = { states: {
+      'sensor.duty': { entity_id: 'sensor.duty', state: 'DHW', attributes: {} },
+      'binary_sensor.pump': { entity_id: 'binary_sensor.pump', state: 'on', attributes: {} },
+    } };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    const root = card.shadowRoot!;
+    expect(root.querySelector('.stage')).toBeNull();
+    expect(root.querySelector('[data-active]')?.textContent).toContain('Hot-water cylinder');
+    expect(root.querySelector('.schematic')?.textContent).toContain('Inline volumiser');
+    card.setConfig({ template: 'direct' });
+    await card.updateComplete;
+    expect(root.querySelector('.schematic')?.textContent).not.toContain('Hot-water cylinder');
+    expect(root.querySelector('.schematic')?.textContent).not.toContain('Inline volumiser');
+    card.remove();
+  });
+});
