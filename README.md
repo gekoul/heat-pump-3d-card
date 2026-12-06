@@ -44,6 +44,53 @@ rules:
 
 Set `dhw_when` to the state your mode sensor reports during a hot-water charge. This release supports the buffered split-system layout shown above.
 
+## Zones and circuits
+
+Each entry under `zones` is one room tile, up to 8. Every zone takes these keys:
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `name` | text | Label under the tile. |
+| `type` | `underfloor`, `radiator`, `fan_coil` | The emitter drawn on the tile. Default `underfloor`. |
+| `circuit` | `mixed`, `direct` | `mixed` runs through the mixing valve and secondary pump. `direct` runs from the buffer on its own pump. Underfloor defaults to `mixed`, radiators and fan coils to `direct`. |
+| `control` | entity id | Tells the card when the zone calls for heat or cooling: a valve, switch or binary sensor that is on, a `climate` entity, or for fan coils a `fan` entity. |
+| `valve` | entity id | Optional. A fan coil's water valve, when it is separate from the fan. |
+| `temperature` | entity id | Optional. Room temperature shown on the tile. |
+
+The direct circuit is set under `circuits.direct`:
+
+```yaml
+circuits:
+  direct:
+    pump: sensor.direct_pump_power   # power sensor or on/off entity
+    running_above: 20                # watts that count as running (default 20)
+    flow_temp: sensor.direct_flow_temperature   # optional
+```
+
+The card draws only the circuits your zones use. A house with only radiators shows no mixing valve or mixed manifold.
+
+A full example with underfloor, a radiator and a fan coil:
+
+```yaml
+zones:
+  - name: Ground floor
+    type: underfloor
+    control: binary_sensor.ground_floor_valve
+    temperature: sensor.ground_floor_temperature
+  - name: Kitchen
+    type: radiator
+    control: climate.kitchen_radiator
+  - name: Lounge
+    type: fan_coil
+    control: climate.lounge_fan_coil
+    valve: switch.lounge_fan_coil_valve
+circuits:
+  direct:
+    pump: sensor.direct_pump_power
+```
+
+Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still work. The card turns them into zones.
+
 ## License
 
 MIT. The 3D models are original. See [ASSETS.md](ASSETS.md) for asset provenance.

@@ -1,4 +1,4 @@
-/** Dev harness: George's plant config with sample states. Not shipped. */
+/** Dev harness: a sample plant config with sample states. Not shipped. */
 (globalThis as { HP3D_ASSET_BASE?: string }).HP3D_ASSET_BASE = '/assets/';
 import '../src/heat-pump-3d-card';
 import '../src/editor/editor';
@@ -41,7 +41,7 @@ const plant = {
   dhw: { litres: 300, immersion: true },
   buffer: { litres: 500 },
   entities: { ...E },
-  // Daily values only (George, 2026-12-01). Outside temperature stays on the outdoor unit, not on the floor.
+  // Daily values only. Outside temperature stays on the outdoor unit, not on the floor.
   statistics: STATISTICS,
 };
 const ufh = (i: number) => ({ name: UFH_NAMES[i], type: 'underfloor', control: ZONES[i], temperature: TEMPS[i] });
