@@ -395,7 +395,8 @@ describe('installer efficiency', () => {
     expect(deriveState(meterConfig, h).efficiency?.periods[0]).toMatchObject({
       cop: null, detail: 'Meters started their periods at different times',
     });
-    h.states['sensor.electricity_today'].attributes.last_reset = '2026-12-06T00:00:00+00:00';
+    h.states['sensor.heat_today'].attributes.last_reset = '2026-12-06T00:00:00.025835+00:00';
+    h.states['sensor.electricity_today'].attributes.last_reset = '2026-12-06T00:00:00.017908+00:00';
     expect(deriveState(meterConfig, h).efficiency?.periods[0].cop).toBe(3);
     h.states['sensor.electricity_today'].attributes.status = 'paused';
     expect(deriveState(meterConfig, h).efficiency?.periods[0].detail).toBe('A meter is paused');

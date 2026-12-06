@@ -66,7 +66,7 @@ efficiency:
       electricity: sensor.heat_pump_electricity_this_month
 ```
 
-The card accepts Wh, kWh or MWh and converts both totals to kWh. It suppresses the ratio for a missing or paused counter, incompatible units, different reported reset times, or a zero electrical total. When one or both counters lack a reset timestamp, it uses the period you configured. Confirm matching boundaries before comparing those figures. A counter that still reports a number may lag behind a device outage. Check the meter's update history if a total appears stuck. If you already have a period COP entity, it can still be displayed as a statistics tile.
+The card accepts Wh, kWh or MWh and converts both totals to kWh. It suppresses the ratio for a missing or paused counter, incompatible units, reported reset times at least one second apart, or a zero electrical total. When one or both counters lack a reset timestamp, it uses the period you configured. Confirm matching boundaries before comparing those figures. A counter that still reports a number may lag behind a device outage. Check the meter's update history if a total appears stuck. If you already have a period COP entity, it can still be displayed as a statistics tile.
 
 For a period helper, divide useful thermal energy delivered by electrical energy consumed over the same period and measurement scope. For example, 36 kWh of thermal energy divided by 12 kWh of electricity gives a COP of 3.0. Use the ratio of period totals, with a missing result when there is no valid denominator. Keep cooling energy separate from heating and include defrost losses in heating totals when your metering supports it.
 
@@ -79,6 +79,6 @@ Prefer native cumulative meters. Home Assistant's Integral helper can convert li
 ## Commissioning and troubleshooting
 
 - **Live COP is blank.** Check that both power readings are positive, use W or kW, and describe the same equipment. Live heating COP is suppressed during recognized cooling, defrost and auxiliary heat. For hybrid layouts, confirm dedicated heat-pump metering in Efficiency.
-- **Period COP is blank.** Expand the period on the card. Check both entity selections, energy units, pause state, reset times and whether the electrical total is above zero. If both tools expose reset times, the card requires them to match.
+- **Period COP is blank.** Expand the period on the card. Check both entity selections, energy units, pause state, reset times and whether the electrical total is above zero. If both counters expose reset times, the card allows a difference of less than one second for the same scheduled rollover.
 - **COP seems too high or low.** Check W versus kW, Wh versus kWh, supply and return sensor placement, and which feeds include pumps or backup heating. A heat meter on one branch needs the matching electrical scope. Use the underlying readings and histories to investigate. The card does not compensate for meter lag or fill gaps in the source data.
 - **Defrost or cooling changes the sign.** Keep cooling separate from heating totals. Confirm whether your thermal meter records heat taken back during defrost and set the defrost option accordingly. The flag documents what your inputs include. It does not subtract missing defrost energy.
