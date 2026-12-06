@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
 import {
-  CIRCUITS, defaultCircuit, MAX_STATISTICS, MAX_ZONES, TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
+  CIRCUITS, defaultCircuit, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
 } from '../config';
 import {
   addStat, addZone, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
@@ -299,11 +299,15 @@ export class HeatPump3dCardEditor extends LitElement {
       <button class="add" ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(this._config))}>+ Add statistic</button>`;
   }
 
-  private _directEquipment() {
+  private _schematicEquipment() {
     return html`
-      <label class="field"><input type="checkbox" .checked=${this._config.inline_volumiser === true}
+      ${this._config.template === 'direct' ? html`<label class="field"><input type="checkbox" .checked=${this._config.inline_volumiser === true}
         @change=${(e: Event) => this.updateConfig(['inline_volumiser'], (e.target as HTMLInputElement).checked)} />
-        Inline volumiser on the shared return</label>
+        Inline volumiser on the shared return</label>` : html`<div class="field">Hydraulic separator
+        ${this._segment(['buffer', 'header'] as const, { buffer: 'Four-port buffer', header: 'Low-loss header' },
+          this._config.separator === 'header' ? 'header' : 'buffer', (value) => this.updateConfig(['separator'], value))}</div>`}
+      ${this._config.template === 'separated' && this._config.separator !== 'header'
+        ? this._sections(TAB_FIELDS.tanks.slice(1)) : nothing}
       <label class="field"><input type="checkbox" .checked=${this._config.dhw?.enabled === true}
         @change=${(e: Event) => this.updateConfig(['dhw', 'enabled'], (e.target as HTMLInputElement).checked)} />
         Hot-water cylinder with a diverter valve</label>
@@ -357,7 +361,7 @@ export class HeatPump3dCardEditor extends LitElement {
       ${this._tabBar()}
       <div id="panel" role="tabpanel" aria-labelledby="tab-${t}">
         ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
-          : this._config.template === 'direct' && t === 'tanks' ? this._directEquipment()
+          : isSchematicTemplate(this._config.template) && t === 'tanks' ? this._schematicEquipment()
           : this._config.template === 'direct' && t === 'circuits'
             ? html`<p class="hint">All emitters use the primary circuit. Map its pump in the Heat pump tab.</p>`
             : this._sections(TAB_FIELDS[t])}

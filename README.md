@@ -119,6 +119,31 @@ zones:
     control: climate.living_room
 ```
 
+## Hydraulically separated systems
+
+Choose **Plant layout → Hydraulically separated (2D schematic)** to show separate source and distribution loops. In **Tanks**, pick **Four-port buffer** or **Low-loss header** and enable a diverter-fed hot-water cylinder if installed. With a four-port buffer, the top and bottom probes are optional. A low-loss header does not display tank readings.
+
+Map the source pump in **Heat pump** and the distribution pump in **Circuits**. The mixed circuit accepts a running signal or power sensor. Configure **Unmixed circuit** for a separate pump feeding that branch. The card can show distribution circulation while the heat pump is idle or charges the cylinder. Pump telemetry is used to infer circulation. It does not identify internal flow direction through the separator.
+
+```yaml
+type: custom:heat-pump-3d-card
+view: plant
+template: separated
+separator: buffer
+dhw:
+  enabled: true
+entities:
+  duty: sensor.heat_pump_mode
+  primary_pump: binary_sensor.heat_pump_circulation
+  secondary_pump_running: binary_sensor.distribution_pump
+  buffer_top: sensor.buffer_top
+  buffer_bottom: sensor.buffer_bottom
+zones:
+  - name: Ground floor
+    type: underfloor
+    control: climate.ground_floor
+```
+
 ## COP and sensor setup
 
 See the [COP monitoring guide](docs/cop-monitoring.md) for what to map in Home Assistant and which meters support live or period COP.

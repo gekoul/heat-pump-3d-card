@@ -339,3 +339,31 @@ describe('direct-to-emitters layout', () => {
     expect(unknown.zones.every(z => !z.flowing)).toBe(true);
   });
 });
+
+describe('hydraulic separation', () => {
+  const primary = 'binary_sensor.primary_pump';
+  const secondary = 'binary_sensor.secondary_pump';
+  const c = cfg({ template: 'separated', dhw: { enabled: true },
+    zones: [{ name: 'Floor', type: 'underfloor', control: ZONES[1] }] },
+    { ...E, primary_pump: primary, secondary_pump_running: secondary });
+
+  it('allows the distribution loop to circulate while the source is off', () => {
+    const s = deriveState(c, withOverrides([[primary, 'off'], [secondary, 'on'], [E.power, '19', 'W'], [E.duty, 'Idle']]));
+    expect(s).toMatchObject({ primaryFlow: false, secondaryFlow: true });
+    expect(s.zones[0].flowing).toBe(true);
+  });
+
+  it('keeps distribution circulation independent during hot-water charging', () => {
+    const s = deriveState(c, withOverrides([[primary, 'on'], [secondary, 'on'], [E.duty, 'DHW']]));
+    expect(s).toMatchObject({ primaryFlow: true, secondaryFlow: true, diverter: 'dhw' });
+    expect(s.zones[0].flowing).toBe(true);
+  });
+
+  it('honours pump feedback ahead of the power estimate and disables primary fallback', () => {
+    const s = deriveState(c, withOverrides([[primary, 'on'], [secondary, 'off']]));
+    expect(s.secondaryFlow).toBe(false);
+    expect(s.zones[0].flowing).toBe(false);
+    const disabled = deriveState({ ...c, secondary_pump: false }, withOverrides([[primary, 'on']]));
+    expect(disabled.zones[0].flowing).toBe(false);
+  });
+});

@@ -1,12 +1,13 @@
-export type TemplateId = 'buffered' | 'direct' | 'heating_only';
-export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only'];
+export type TemplateId = 'buffered' | 'direct' | 'heating_only' | 'separated';
+export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only', 'separated'];
+export const isSchematicTemplate = (template?: TemplateId) => template === 'direct' || template === 'separated';
 export const MAX_ZONES = 8;
 export const MAX_STATISTICS = 8;
 
 /** Every single-entity sensor role the card understands (the editor offers one picker per role). */
 export const ROLES = [
   'outdoor_temp', 'flow_temp', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
-  'compressor_running', 'defrost', 'auxiliary_heat',
+  'compressor_running', 'defrost', 'auxiliary_heat', 'secondary_pump_running',
   'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
@@ -37,6 +38,7 @@ export interface HeatPumpCardConfig {
   dhw: { litres: number; immersion: boolean; enabled: boolean };
   buffer: { litres: number };
   inline_volumiser: boolean;
+  separator: 'buffer' | 'header';
   mixing_valve: boolean;
   secondary_pump: boolean;
   /** Heat emitters, one entry per zone (max 8). Legacy `emitters`/`entities.zones` lists are migrated into this. */
@@ -173,12 +175,13 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     dhw: {
       litres: Number(obj(r.dhw).litres) || 300,
       immersion: obj(r.dhw).immersion === true,
-      enabled: r.template === 'direct' ? obj(r.dhw).enabled === true : r.template === 'buffered',
+      enabled: r.template === 'buffered' || (isSchematicTemplate(r.template) && obj(r.dhw).enabled === true),
     },
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
     inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
+    separator: r.separator === 'header' ? 'header' : 'buffer',
     mixing_valve: r.mixing_valve === true,
-    secondary_pump: r.secondary_pump !== false && r.template === 'buffered',
+    secondary_pump: r.secondary_pump !== false && (r.template === 'buffered' || r.template === 'separated'),
     zones,
     circuits: {
       direct: {

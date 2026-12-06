@@ -105,6 +105,7 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
       { field: { name: 'template', label: 'Layout', selector: { select: { mode: 'dropdown', options: [
         { value: 'buffered', label: 'Buffer + hot water cylinder (T1)' },
         { value: 'direct', label: 'Direct to emitters (2D schematic)' },
+        { value: 'separated', label: 'Hydraulically separated (2D schematic)' },
         { value: 'heating_only', label: 'Heating only (coming soon)' }] } } }, path: ['template'] },
       { field: { name: 'unit_kind', label: 'Heat pump type', selector: { select: { mode: 'dropdown', options: [
         { value: 'split', label: 'Split (outdoor + hydro unit)' }, { value: 'monobloc', label: 'Monobloc (coming soon)' }] } } }, path: ['unit', 'kind'] },
@@ -146,6 +147,7 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]
     { title: 'Mixed circuit', fields: [
       bool('mixing_valve', 'Mixing valve', ['mixing_valve']),
       bool('secondary_pump', 'Secondary circulator', ['secondary_pump']),
+      ent('secondary_pump_running', 'Secondary pump running signal (optional)', ['binary_sensor', 'switch']),
       ent('secondary_pump_power', 'Secondary pump power (W)', ['sensor']),
       num('secondary_w', 'Secondary pump is running above (W)', ['rules', 'secondary_running', 'above'], 0, 500, 1),
     ] },

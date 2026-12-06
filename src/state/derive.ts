@@ -1,4 +1,4 @@
-import type { Circuit, HeatPumpCardConfig, RoleName, ZoneType } from '../config';
+import { isSchematicTemplate, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
 import { readControl } from './control';
 import { readNumber, readOnOff, readStat, readText } from './read';
@@ -93,11 +93,11 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   const dutyRoute = routeDuty && dhwValues.includes(routeDuty) ? 'dhw'
     : routeDuty === 'dhw' ? 'dhw'
     : routeDuty === 'heating' || routeDuty === 'buffer' || routeDuty === 'cooling' ? 'heating' : null;
-  const directHeatingOnly = cfg.template === 'direct' && !cfg.dhw.enabled;
-  const diverter: PlantState['diverter'] = directHeatingOnly ? 'heating' : e.diverter
+  const singlePrimaryRoute = isSchematicTemplate(cfg.template) && !cfg.dhw.enabled;
+  const diverter: PlantState['diverter'] = singlePrimaryRoute ? 'heating' : e.diverter
     ? (position === null ? null : position ? 'dhw' : 'heating')
     : dutyRoute;
-  reasons.diverter = directHeatingOnly ? 'single route to emitters' : diverter === null ? 'route unknown'
+  reasons.diverter = singlePrimaryRoute ? 'single space-heating route' : diverter === null ? 'route unknown'
     : (e.diverter ? 'valve feedback → ' : 'inferred from duty → ') + diverter;
 
   const dt = temps.flow !== null && temps.ret !== null ? temps.flow - temps.ret : null;
@@ -130,14 +130,17 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   if (cfg.secondary_pump) {
     const sr = cfg.rules.secondary_running;
     const w = readNumber(hass, resolve(cfg, sr.entity), 'power_w');
-    secondaryFlow = w === null ? null : w > sr.above;
-    reasons.secondary = w === null ? 'secondary pump: no data'
+    const running = readOnOff(hass, e.secondary_pump_running);
+    secondaryFlow = running ?? (w === null ? null : w > sr.above);
+    reasons.secondary = running !== null ? 'secondary pump activity signal'
+      : w === null ? 'secondary pump: no data'
       : `secondary pump ${Math.round(w)} W ${secondaryFlow ? '>' : '≤'} ${sr.above} W`;
   }
 
   // Direct circuit pump: a power sensor (W/kW/MW) over a threshold, or an on/off entity.
   const directPlant = cfg.template === 'direct';
-  const usesDirect = !directPlant && cfg.zones.some((z) => z.circuit === 'direct');
+  const usesDirect = !directPlant && (cfg.zones.some((z) => z.circuit === 'direct')
+    || (cfg.template === 'separated' && !!cfg.circuits.direct.pump));
   let directFlow: boolean | null = null;
   if (usesDirect) {
     const dr = cfg.circuits.direct;
@@ -153,7 +156,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   }
 
   // Pump and zone signals can support an inference about flow.
-  const mixedMoving = cfg.secondary_pump
+  const mixedMoving = cfg.secondary_pump || cfg.template === 'separated'
     ? secondaryFlow === true
     : primaryFlow === true && diverter === 'heating';
   const zones: ZoneState[] = cfg.zones.map((z, i) => {

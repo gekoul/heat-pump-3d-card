@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from './types';
-import { validateConfig, type HeatPumpCardConfig } from './config';
+import { isSchematicTemplate, validateConfig, type HeatPumpCardConfig } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatTemp, MODE_LABEL } from './ui/format';
@@ -88,7 +88,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   getCardSize(): number {
-    return this._config?.view === 'status' ? 3 : this._config?.template === 'direct' ? 5 : 8;
+    return this._config?.view === 'status' ? 3 : isSchematicTemplate(this._config?.template) ? 5 : 8;
   }
 
   /** HA visual editor. */
@@ -117,7 +117,7 @@ export class HeatPump3dCard extends LitElement {
   getGridOptions(): Record<string, unknown> {
     return this._config?.view === 'status'
       ? { columns: 6, rows: 'auto', min_columns: 3 }
-      : this._config?.template === 'direct' ? { columns: 'full', rows: 'auto' }
+      : isSchematicTemplate(this._config?.template) ? { columns: 'full', rows: 'auto' }
         : { columns: 'full', rows: 8, min_rows: 6 };
   }
 
@@ -137,7 +137,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   private async _maybeMount(): Promise<void> {
-    if (this._engine || this._mounting || this._error || !this.isConnected || !this._config || this._config.view === 'status' || this._config.template === 'direct') return;
+    if (this._engine || this._mounting || this._error || !this.isConnected || !this._config || this._config.view === 'status' || isSchematicTemplate(this._config.template)) return;
     const host = this.renderRoot.querySelector<HTMLElement>('.stage');
     if (!host) return;
     this._mounting = true;
@@ -217,6 +217,50 @@ export class HeatPump3dCard extends LitElement {
     </section>`;
   }
 
+  private _separatedSchematic(cfg: HeatPumpCardConfig) {
+    const s = this._state;
+    const label = (flow: boolean | null | undefined) => flow === true ? 'Estimated circulation'
+      : flow === false ? 'Pump inactive' : 'No pump data';
+    const sourcePath = (route: 'heating' | 'dhw') =>
+      s?.primaryFlow === true && s.diverter === null ? 'Route unknown'
+        : s?.primaryFlow === true && s.diverter !== route ? 'Other branch selected' : label(s?.primaryFlow);
+    const circuits = [
+      { id: 'mixed', name: cfg.mixing_valve ? 'Mixed distribution circuit' : 'Distribution circuit', flow: s?.secondaryFlow },
+      { id: 'direct', name: 'Unmixed distribution circuit', flow: s?.directFlow },
+    ].filter(({ id }) => cfg.zones.some((zone) => zone.circuit === id)
+      || (id === 'mixed' ? cfg.secondary_pump : !!cfg.circuits.direct.pump));
+
+    return html`<section class="schematic" aria-label="Hydraulically separated system">
+      <h3>Hydraulically separated plant</h3>
+      <div class="pipe-node">${cfg.unit.kind === 'monobloc' ? 'Monobloc heat pump' : 'Split heat pump and indoor hydro unit'}</div>
+      <div class="pipe-link">Primary supply and return ↕</div>
+      ${cfg.dhw.enabled ? html`<div class="pipe-node">Diverter valve · ${s?.diverter === 'dhw' ? 'Hot water'
+        : s?.diverter === 'heating' ? 'Space heating' : 'Position unknown'}</div>` : nothing}
+      <ul class="branches">
+        <li class="pipe-node" ?data-active=${s?.primaryFlow === true && s.diverter === 'heating'}>
+          <strong>${cfg.separator === 'header' ? 'Low-loss header' : 'Four-port buffer'}</strong>
+          <span>Heat-pump side · ${sourcePath('heating')}</span>
+          ${cfg.separator === 'buffer' && s?.temps.bufTop != null ? html`<span>Top probe · ${formatTemp(s.temps.bufTop)}</span>` : nothing}
+          ${cfg.separator === 'buffer' && s?.temps.bufBottom != null ? html`<span>Bottom probe · ${formatTemp(s.temps.bufBottom)}</span>` : nothing}
+          <div class="pipe-link">Separate distribution supply and return ↕</div>
+          <ul class="branches">
+            ${circuits.map(({ id, name, flow }) => html`<li class="pipe-node" ?data-active=${flow === true}>
+              <strong>${name}</strong><span>${label(flow)}</span>
+              ${cfg.zones.some((zone) => zone.circuit === id) ? html`<ul class="emitters">
+                ${cfg.zones.map((zone, i) => zone.circuit === id ? html`<li>${zone.name || `Zone ${i + 1}`}
+                  ${s?.zones[i] ? html`<span> · ${s.zones[i].label}${s.zones[i].temp !== null ? ' · ' + formatTemp(s.zones[i].temp) : ''}</span>` : nothing}
+                </li>` : nothing)}
+              </ul>` : nothing}
+            </li>`)}
+          </ul>
+        </li>
+        ${cfg.dhw.enabled ? html`<li class="pipe-node" ?data-active=${s?.primaryFlow === true && s.diverter === 'dhw'}>
+          <strong>Hot-water cylinder</strong><span>Primary branch · ${sourcePath('dhw')}</span>
+        </li>` : nothing}
+      </ul>
+    </section>`;
+  }
+
   private _statusView(schematic?: HeatPumpCardConfig) {
     const s = this._state;
     const e = this._config?.entities;
@@ -240,13 +284,14 @@ export class HeatPump3dCard extends LitElement {
       ${!mode && !available.length ? html`<p>${e?.duty || e?.flow_temp
         ? 'Waiting for a reading from the selected entities.'
         : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
-      ${schematic ? this._directSchematic(schematic) : nothing}
+      ${schematic?.template === 'separated' ? this._separatedSchematic(schematic)
+        : schematic ? this._directSchematic(schematic) : nothing}
     </section></ha-card>`;
   }
 
   render() {
     if (this._config?.view === 'status') return this._statusView();
-    if (this._config?.template === 'direct') return this._statusView(this._config);
+    if (this._config && isSchematicTemplate(this._config.template)) return this._statusView(this._config);
     return html`<ha-card>
       ${this._error ? html`<div class="error">Heat Pump 3D Card could not load: ${this._error}</div>` : nothing}
       <div class="stage ${this._engineer ? 'eng' : ''}" ?hidden=${!!this._error}>

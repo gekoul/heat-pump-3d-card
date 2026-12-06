@@ -373,3 +373,20 @@ describe('direct schematic', () => {
     card.remove();
   });
 });
+
+it('renders a low-loss header and keeps DHW separate from the distribution loop', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  card.setConfig({ template: 'separated', separator: 'header', dhw: { enabled: true } });
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const root = card.shadowRoot!;
+  const layout = root.querySelector('.schematic')!;
+  expect(root.querySelector('.stage')).toBeNull();
+  expect(layout.textContent).toContain('Low-loss header');
+  expect(layout.textContent).not.toContain('Four-port buffer');
+  const top = [...layout.querySelectorAll(':scope > ul > li')];
+  expect(top[0].textContent).toContain('Distribution circuit');
+  expect(top[1].textContent).toContain('Hot-water cylinder');
+  expect(top[1].textContent).not.toContain('Distribution circuit');
+  card.remove();
+});
