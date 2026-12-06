@@ -1,6 +1,6 @@
 {
   "name": "heat-pump-3d-card",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Heat Pump 3D Card — a live 3D view of a heat-pump plant room for Home Assistant",
   "type": "module",
   "license": "MIT",

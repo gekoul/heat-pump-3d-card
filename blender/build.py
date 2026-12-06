@@ -54,6 +54,9 @@ def main():
         root = mod.build()
         if not a.no_bake:
             bake.bake_contact_shadows(root)
+        # Fewer draw calls for wall tablets. Tanks keep their parts: the runtime stretches them by node.
+        if not getattr(mod, "STRETCH", None):
+            export.merge_static(root, mod.REQUIRED_NODES)
         export.export_glb(root, os.path.join(a.out, f"{name}.glb"), mod.REQUIRED_NODES)
         manifest[name] = {"nodes": list(mod.REQUIRED_NODES), "portAxis": "+Y"}
         if getattr(mod, "STRETCH", None):

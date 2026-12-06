@@ -20,6 +20,10 @@ import type { Engine, EngineOptions } from './engine';
 import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, type V3 } from './layout-t1';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
+import { loadModel, requireNode } from './assets';
+import { makeChip, setChipValue, type Chip } from '../ui/chip';
+import { needsFrame } from './frame-policy';
+import { QualityGovernor, QUALITY_LEVELS, type QualityLevel } from './quality';
 import { loopColor } from './zones';
 
 type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
@@ -102,30 +106,42 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // --- models (loaded BEFORE any GPU resources exist, so a failed load leaks nothing) ---------
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+  // Cached across mounts (view switches don't re-fetch/re-decode); each mount gets its own deep clone.
   const load = (name: string) => {
     const url = base ? `${base}${name}.glb` : MODEL_URLS[`../../assets/${name}.glb`];
     if (!url) throw new Error(`Missing bundled model: ${name}.glb`);
-    return loader.loadAsync(url).then(
+    return loadModel(url, (modelUrl) => loader.loadAsync(modelUrl).then(
       (g) => g.scene,
       (e: unknown) => {
-        const status = (e as { target?: { status?: number } })?.target?.status;
-        throw new Error(`${name}.glb: ${status ?? (e as Error)?.message ?? 'failed to load'}`);
+        const err = e as { response?: { status?: number }; target?: { status?: number }; message?: string };
+        const status = err?.response?.status ?? err?.target?.status;
+        throw new Error(`${name}.glb: ${status ?? err?.message ?? 'failed to load'}`);
       },
-    );
+    ));
   };
   const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
     'manifold_port', 'manifold_end', 'ufh_panel', 'expansion_vessel'];
   const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;
 
+  // Everything below creates GPU resources / DOM. If any step throws (e.g. a stale GLB missing a node),
+  // release what exists so far instead of leaking a WebGL context per retry.
+  let gl: THREE.WebGLRenderer | null = null;
+  const appended: HTMLElement[] = [];
+  try {
   // --- renderer -------------------------------------------------------------
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // No antialias on the default framebuffer: the scene renders through the composer, whose own
+  // multisampled target (below) does the antialiasing.
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  let dirty = true;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.85;
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
+  gl = renderer;
   host.appendChild(renderer.domElement);
+  appended.push(renderer.domElement);
   const size = () => ({ w: Math.max(1, host.clientWidth), h: Math.max(1, host.clientHeight) });
 
   const scene = new THREE.Scene();
@@ -142,6 +158,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   camera.position.set(...CAMERA.pos);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(...CAMERA.target);
+  disposables.push(controls);
   controls.enableDamping = true;
   controls.enablePan = false;
   controls.minDistance = 6; controls.maxDistance = 20;
@@ -159,11 +176,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   rim.position.set(-9, 6, -6);
   scene.add(rim);
 
-  const composer = new EffectComposer(renderer);
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
   composer.addPass(new RenderPass(scene, camera));
   // Threshold above 1: only genuinely emissive things (LEDs, flowing water) bloom; lit white casings do not.
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.35, 1.25);
   composer.addPass(bloom);
+  disposables.push(composer, bloom);
   composer.addPass(new OutputPass());
 
   const pickable: THREE.Object3D[] = [];
@@ -176,11 +194,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       const m = o as THREE.Mesh;
       if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
     });
+    obj.userData.model = name;
     if (role) { obj.userData.role = role; pickable.push(obj); }
     scene.add(obj);
     return obj;
   }
-  const byName = (root: THREE.Object3D, n: string) => root.getObjectByName(n)!;
+  const byName = (root: THREE.Object3D, n: string) => requireNode(root, n, String(root.userData.model ?? (root.name || 'model')));
 
   const odu = place('outdoor_split', PLACE.outdoor.pos, PLACE.outdoor.rotY, 'outdoor');
   const hydro = place('hydro_split', PLACE.hydro.pos, 0, 'hydro');
@@ -454,14 +473,13 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const labelRenderer = new CSS2DRenderer();
   labelRenderer.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none';
   host.appendChild(labelRenderer.domElement);
-  function chip(anchor: THREE.Vector3, label: string, cls = ''): HTMLElement {
-    const el = document.createElement('div');
-    el.className = `chip ${cls}`;
-    el.innerHTML = label ? `<span>${label}</span><b></b>` : '<b></b>';
-    const o = new CSS2DObject(el);
+  appended.push(labelRenderer.domElement);
+  function chip(anchor: THREE.Vector3, label: string, cls = ''): Chip {
+    const c = makeChip(document, label, cls);   // text nodes only: zone names come from user config
+    const o = new CSS2DObject(c.root);
     o.position.copy(anchor);
     scene.add(o);
-    return el.querySelector('b')!;
+    return c;
   }
   const wp = (root: THREE.Object3D, n: string, dy = 0, dz = 0) => byName(root, n).getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, dy, dz));
   const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
@@ -481,13 +499,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     dhwBottom: chip(wp(dhw, 'probe_bottom', 0, 0.25), 'Cylinder bottom', 'cold engonly'),
     bufBottom: chip(wp(buffer, 'probe_bottom', 0, 0.25), 'Buffer bottom', 'cold engonly'),
   };
-  chips.flowCollector.textContent = 'Flow collector';
-  chips.returnCollector.textContent = 'Return collector';
+  chips.flowCollector.value.textContent = 'Flow collector';
+  chips.returnCollector.value.textContent = 'Return collector';
   // zone label: floor name + its room/floor temperature when a sensor is configured
   const zoneChips = panels.map((p, i) => {
     const b = box(p);
-    const el = chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.emitters.underfloor[i]);
-    return el;
+    return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.emitters.underfloor[i]);
   });
   const hasZoneTemps = cfg.entities.zone_temps.length > 0;
 
@@ -499,11 +516,16 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const dispMat = new THREE.MeshBasicMaterial({ map: dispTex, toneMapped: false });
   (byName(hydro, 'display') as THREE.Mesh).material = dispMat;
   disposables.push(dispTex, dispMat);
+  let dispSig = '';
   function drawDisplay(s: PlantState) {
+    const flowText = s.temps.flow === null ? '--.-°' : `${s.temps.flow.toFixed(1)}°`;
+    const sig = `${flowText}|${s.mode}`;
+    if (sig === dispSig) return;
+    dispSig = sig;
     const g = dispCanvas.getContext('2d')!;
     g.fillStyle = '#05080e'; g.fillRect(0, 0, 256, 96);
     g.fillStyle = '#7fe3ff'; g.font = '600 44px system-ui, sans-serif';
-    g.fillText(s.temps.flow === null ? '--.-°' : `${s.temps.flow.toFixed(1)}°`, 16, 56);
+    g.fillText(flowText, 16, 56);
     g.fillStyle = '#4f6a8a'; g.font = '600 18px system-ui, sans-serif';
     g.fillText(s.mode.toUpperCase(), 16, 84);
     dispTex.needsUpdate = true;
@@ -513,6 +535,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   let state: PlantState | null = null;
   function apply(s: PlantState) {
     state = s;
+    dirty = true;
     const primary = s.primaryFlow === true;
     const toDhw = primary && s.diverter === 'dhw';
     const toHeat = primary && s.diverter !== 'dhw';
@@ -539,68 +562,100 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     leds.diverter.emissiveIntensity = primary ? 3 : 0.2;
     leds.pump.emissiveIntensity = sec ? 2.5 : 0.15;
     drawDisplay(s);
-    chips.outdoor.textContent = formatTemp(s.temps.outdoor);
-    chips.flow.textContent = formatTemp(s.temps.flow);
-    chips.ret.textContent = formatTemp(s.temps.ret);
-    chips.dhwTop.textContent = formatTemp(s.temps.dhwTop);
-    chips.bufTop.textContent = formatTemp(s.temps.bufTop);
-    chips.dhwBottom.textContent = formatTemp(s.temps.dhwBottom);
-    chips.bufBottom.textContent = formatTemp(s.temps.bufBottom);
-    zoneChips.forEach((el, i) => {
+    const temp = (c: Chip, v: number | null) => setChipValue(c, v, formatTemp(v));
+    temp(chips.outdoor, s.temps.outdoor);
+    temp(chips.flow, s.temps.flow);
+    temp(chips.ret, s.temps.ret);
+    temp(chips.dhwTop, s.temps.dhwTop);
+    temp(chips.bufTop, s.temps.bufTop);
+    temp(chips.dhwBottom, s.temps.dhwBottom);
+    temp(chips.bufBottom, s.temps.bufBottom);
+    zoneChips.forEach((c, i) => {
       const z = s.zones[i];
-      el.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.heating ? (s.mode === 'cooling' ? 'cooling' : 'heating') : z?.open ? 'valve open' : 'off');
-      el.parentElement!.classList.toggle('off', !z?.heating);
+      c.value.textContent = hasZoneTemps ? formatTemp(z?.temp ?? null) : (z?.heating ? (s.mode === 'cooling' ? 'cooling' : 'heating') : z?.open ? 'valve open' : 'off');
+      c.root.classList.toggle('off', !z?.heating);
     });
     drawStats(s);
   }
 
   // --- loop ---------------------------------------------------------------------------
   const clock = new THREE.Clock();
-  let raf = 0, fanSpeed = 0, dhwRise = 0, visible = true, running = true;
+  let raf = 0, fanSpeed = 0, dhwRise = 0, running = true;
+  // Two independent conditions: scrolled into view AND the tab is visible.
+  let onScreen = true, tabVisible = document.visibilityState !== 'hidden';
+  dirty = true;
+  // Shadows never move: compute the shadow map once (and again only when the scene is rebuilt).
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   function frame() {
     raf = requestAnimationFrame(frame);
-    if (!visible) return;
+    if (!onScreen || !tabVisible) return;
     const dt = Math.min(clock.getDelta(), 0.05);
+    let anyFlow = false;
     for (const k in pipes) {
       const p = pipes[k];
       p.act += (p.target - p.act) * Math.min(1, dt * 2.5);
       p.core.emissiveIntensity = 0.08 + 2.2 * p.act;
-      if (p.act > 0.02) p.tex.offset.x -= p.dir * (dt * 0.7 / PULSE_SPACING) * p.act;
+      if (p.act > 0.02) { p.tex.offset.x -= p.dir * (dt * 0.7 / PULSE_SPACING) * p.act; anyFlow = true; }
+      if (Math.abs(p.target - p.act) > 0.005) anyFlow = true;
     }
-    loops.forEach((l) => {
+    for (const l of loops) {
       const goal = l.heating ? 1 : 0;
       l.act += (goal - l.act) * Math.min(1, dt * 2);
       l.mat.emissiveIntensity = 1.6 * l.act;
-      if (l.act > 0.02) l.tex.offset.x -= (dt * 0.5 / PULSE_SPACING) * l.act;
-    });
+      if (l.act > 0.02) { l.tex.offset.x -= (dt * 0.5 / PULSE_SPACING) * l.act; anyFlow = true; }
+      if (Math.abs(goal - l.act) > 0.005) anyFlow = true;
+    }
     const s = state;
     fanSpeed += ((s?.compressor ? 13 : 0) - fanSpeed) * Math.min(1, dt * (s?.compressor ? 1.2 : 0.5));
-    fans.forEach((f) => (f.rotation.z -= fanSpeed * dt));
+    for (const f of fans) f.rotation.z -= fanSpeed * dt;
     if (s?.secondaryFlow) impeller.rotation.z -= dt * 9;
+    const dhwRising = s?.mode === 'dhw';
     if (s) {
-      dhwRise = s.mode === 'dhw' ? (dhwRise + dt / 14) % 1 : 0;
-      paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, s.mode === 'dhw' ? 0.25 + 0.6 * dhwRise : 0.55);
+      // quantised to 1 % so the colour buffer is re-uploaded only when the layer visibly moves
+      dhwRise = dhwRising ? (dhwRise + dt / 14) % 1 : 0;
+      const thermo = dhwRising ? Math.round((0.25 + 0.6 * dhwRise) * 100) / 100 : 0.55;
+      paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, thermo);
       paintWater(waterBuf, s.temps.bufTop, s.temps.bufBottom, 0.5);
     }
-    controls.update();
+    const controlsMoving = controls.update();
+    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, dhwRising, dirty })) return;
+    dirty = false;
     composer.render();
     labelRenderer.render(scene, camera);
+    // Adaptive quality: sample only consecutive rendered frames (a gap after idle is not a slow frame).
+    const now = performance.now();
+    if (lastRender && now - lastRender < 250) {
+      const lvl = governor.sample(now - lastRender);
+      if (lvl) applyQuality(lvl);
+    }
+    lastRender = now;
+  }
+  const governor = new QualityGovernor(QUALITY_LEVELS(window.devicePixelRatio || 1));
+  let lastRender = 0;
+  function applyQuality(l: QualityLevel) {
+    renderer.setPixelRatio(l.pixelRatio);
+    composer.setPixelRatio(l.pixelRatio);
+    bloom.enabled = l.bloom;
+    key.castShadow = l.shadows;
+    renderer.shadowMap.needsUpdate = true;
+    resize();
   }
   function resize() {
     const { w, h } = size();
     renderer.setSize(w, h, false);
-    composer.setSize(w, h);
-    bloom.setSize(w, h);
+    composer.setSize(w, h);   // sizes every pass (incl. bloom) in device pixels
     labelRenderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    dirty = true;
   }
   resize();
   const ro = new ResizeObserver(resize);
   ro.observe(host);
-  const io = new IntersectionObserver((e) => { visible = e[0]?.isIntersecting ?? true; clock.getDelta(); });
+  const io = new IntersectionObserver((e) => { onScreen = e[0]?.isIntersecting ?? true; clock.getDelta(); dirty = true; });
   io.observe(host);
-  const onVis = () => { visible = document.visibilityState === 'visible'; clock.getDelta(); };
+  const onVis = () => { tabVisible = document.visibilityState !== 'hidden'; clock.getDelta(); dirty = true; };
   document.addEventListener('visibilitychange', onVis);
   raf = requestAnimationFrame(frame);
 
@@ -632,17 +687,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       document.removeEventListener('visibilitychange', onVis);
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
-      controls.dispose();
-      composer.dispose();
-      bloom.dispose();
-      scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) {
-          m.geometry?.dispose();
-          const mats = Array.isArray(m.material) ? m.material : [m.material];
-          mats.forEach((mt) => mt?.dispose());
-        }
-      });
+      // Only what this mount created: model geometry/materials are shared with the page-wide cache
+      // (their GPU copies go with the context below).
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
       renderer.forceContextLoss();
@@ -650,4 +696,11 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       labelRenderer.domElement.remove();
     },
   };
+  } catch (e) {
+    for (const d of disposables) { try { d.dispose(); } catch { /* best effort */ } }
+    gl?.dispose();
+    gl?.forceContextLoss();
+    for (const el of appended) el.remove();
+    throw e;
+  }
 }

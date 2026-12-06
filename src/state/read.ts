@@ -34,8 +34,9 @@ export function readOnOff(hass: HomeAssistant, entityId: string | undefined): bo
   const e = hass.states[entityId];
   if (!e) return null;
   const s = e.state.trim().toLowerCase();
-  if (['on', 'open', 'opening', 'true', 'heat', 'heating'].includes(s)) return true;
-  if (['off', 'closed', 'closing', 'false', 'idle'].includes(s)) return false;
+  // Valve/pump positions only. HVAC modes like "heat"/"heating" (climate entities) say nothing about a valve.
+  if (['on', 'open', 'opening', 'true'].includes(s)) return true;
+  if (['off', 'closed', 'closing', 'false'].includes(s)) return false;
   const n = parseStrict(s);
   return n === null ? null : n > 0;
 }

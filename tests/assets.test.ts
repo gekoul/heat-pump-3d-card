@@ -27,6 +27,18 @@ describe('3D assets', () => {
     }
   });
 
+  it('mesh budgets (draw calls on a wall tablet)', async () => {
+    await MeshoptDecoder.ready;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+    const manifest: Record<string, { stretch?: unknown }> = JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
+    for (const name of Object.keys(manifest)) {
+      const doc = await io.read(join(ASSETS, `${name}.glb`));
+      const meshes = doc.getRoot().listNodes().filter((n) => n.getMesh()).length;
+      const limit = name === 'outdoor_split' ? 40 : 60;
+      expect(meshes, `${name}.glb has ${meshes} mesh nodes (limit ${limit})`).toBeLessThanOrEqual(limit);
+    }
+  });
+
   it('total asset size is within the 5 MB budget', () => {
     const total = readdirSync(ASSETS).reduce((sum, f) => sum + statSync(join(ASSETS, f)).size, 0);
     expect(total).toBeLessThanOrEqual(BUDGET_BYTES);

@@ -27,6 +27,13 @@ jobs:
           test "$(find dist -type f | wc -l)" -eq 1
           test -s dist/heat-pump-3d-card.js
           node --check dist/heat-pump-3d-card.js
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const bundle = readFileSync("dist/heat-pump-3d-card.js", "utf8");
+            const models = Object.keys(JSON.parse(readFileSync("assets/manifest.json", "utf8")));
+            const embedded = bundle.match(/;base64,Z2xURg/g) ?? [];
+            if (embedded.length !== models.length) throw Error(`Expected ${models.length} embedded GLBs, found ${embedded.length}`);
+          '
       - uses: actions/upload-artifact@v4
         with:
           name: heat-pump-3d-card
