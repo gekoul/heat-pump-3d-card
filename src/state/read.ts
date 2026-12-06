@@ -1,6 +1,6 @@
 import type { HomeAssistant } from '../types';
 
-export type NumberKind = 'power_w' | 'temp_c' | 'unitless';
+export type NumberKind = 'power_w' | 'temp_c' | 'unitless' | 'energy_kwh' | 'flow_lpm';
 
 /** Strict numeric parse: rejects '', 'unavailable', 'unknown', '23,5', '12abc'. */
 function parseStrict(s: string): number | null {
@@ -10,7 +10,7 @@ function parseStrict(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Reads an entity as a number in the card's base unit (W or °C). Null when it can't be trusted. */
+/** Reads an entity as a number in the card's base unit for the selected measurement. Null when it can't be trusted. */
 export function readNumber(hass: HomeAssistant, entityId: string | undefined, kind: NumberKind): number | null {
   if (!entityId) return null;
   const e = hass.states[entityId];
@@ -18,6 +18,17 @@ export function readNumber(hass: HomeAssistant, entityId: string | undefined, ki
   const n = parseStrict(e.state);
   if (n === null) return null;
   const unit = (e.attributes.unit_of_measurement ?? '').trim();
+  if (kind === 'energy_kwh') {
+    if (unit === 'Wh') return n / 1000;
+    if (unit === 'MWh') return n * 1000;
+    return unit === 'kWh' ? n : null;
+  }
+  if (kind === 'flow_lpm') {
+    if (unit === 'L/s') return n * 60;
+    if (unit === 'L/h') return n / 60;
+    if (unit === 'm³/h') return n * 1000 / 60;
+    return unit === 'L/min' ? n : null;
+  }
   if (kind === 'unitless') return unit === '' ? n : null;
   if (kind === 'power_w') {
     if (unit === 'kW') return n * 1000;

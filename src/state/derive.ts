@@ -1,5 +1,6 @@
 import { isSchematicTemplate, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
+import { readPeriodCop, type PeriodCop } from './efficiency';
 import { readControl } from './control';
 import { readNumber, readOnOff, readStat, readText } from './read';
 
@@ -32,6 +33,7 @@ export interface PlantState {
     direct: number | null;
   };
   kpi: { heatKw: number | null; heatEstimated?: boolean; copReported?: boolean; cop: number | null; powerKw: number | null };
+  efficiency?: { periods: PeriodCop[]; scope?: string; defrost: HeatPumpCardConfig['efficiency']['defrost'] };
   reasons: Record<string, string>;
 }
 
@@ -83,8 +85,11 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     : dutyKey && Object.hasOwn(DUTY_MODE, dutyKey) ? DUTY_MODE[dutyKey] : undefined;
 
   const primaryPump = readOnOff(hass, e.primary_pump);
-  const primaryFlow = primaryPump ?? (dutyMode === 'circulating' ? true : compressor);
-  reasons.primary = primaryPump !== null ? 'primary pump signal'
+  const flowLpm = readNumber(hass, e.primary_flow_rate, 'flow_lpm');
+  const measuredFlow = flowLpm !== null && flowLpm >= 0 ? flowLpm : null;
+  const primaryFlow = measuredFlow !== null ? measuredFlow > 0 : primaryPump ?? (dutyMode === 'circulating' ? true : compressor);
+  reasons.primary = measuredFlow !== null ? 'measured ' + measuredFlow.toFixed(1) + ' L/min'
+    : primaryPump !== null ? 'primary pump signal'
     : dutyMode === 'circulating' ? 'inferred from circulating mode'
     : compressor !== null ? 'inferred from compressor state' : 'no flow data';
 
@@ -201,6 +206,9 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   if (heatW !== null) {
     heatKw = heatW / 1000;
     reasons.heat = 'heat output sensor';
+  } else if (cfg.efficiency.water && measuredFlow !== null && dt !== null) {
+    heatKw = (measuredFlow / 60) * CP_WATER * dt;
+    reasons.heat = 'measured water flow × supply/return temperature difference';
   } else if (cfg.rules.flow_rate_lpm !== undefined && temps.flow !== null && temps.ret !== null) {
     if (primaryFlow !== null) {
       heatKw = primaryFlow ? (cfg.rules.flow_rate_lpm / 60) * CP_WATER * (temps.flow - temps.ret) : 0;
@@ -217,5 +225,8 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
     : copReported ? 'device-reported COP' : 'measured heat ÷ electrical input';
   reasons.power = powerKw === null ? 'power: no data' : 'electricity sensor ' + e.power;
 
-  return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps, kpi: { heatKw, heatEstimated, copReported, cop, powerKw }, reasons };
+  const { scope, defrost } = cfg.efficiency;
+  const efficiency = { periods: readPeriodCop(cfg.efficiency, hass), scope, defrost };
+  return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps,
+    kpi: { heatKw, heatEstimated, copReported, cop, powerKw }, efficiency, reasons };
 }

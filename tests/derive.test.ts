@@ -367,3 +367,54 @@ describe('hydraulic separation', () => {
     expect(disabled.zones[0].flowing).toBe(false);
   });
 });
+
+describe('installer efficiency', () => {
+  const meterConfig = validateConfig({
+    template: 'buffered',
+    efficiency: { scope: 'Whole heat pump', defrost: 'included', periods: {
+      day: { heat: 'sensor.heat_today', electricity: 'sensor.electricity_today' },
+      month: { heat: 'sensor.heat_month' },
+    } },
+  });
+  const meters = () => hass([['sensor.heat_today', '36000', 'Wh'], ['sensor.electricity_today', '12', 'kWh']]);
+
+  it('uses the ratio of matching period totals and reports incomplete pairs', () => {
+    const { efficiency } = deriveState(meterConfig, meters());
+    expect(efficiency).toMatchObject({
+      scope: 'Whole heat pump', defrost: 'included', periods: [
+        { period: 'day', cop: 3, heatKwh: 36, electricityKwh: 12 },
+        { period: 'month', cop: null, detail: 'Select both energy counters' },
+      ],
+    });
+  });
+
+  it('rejects counters with unequal reset times or a zero input', () => {
+    const h = meters();
+    h.states['sensor.heat_today'].attributes.last_reset = '2026-12-06T00:00:00Z';
+    h.states['sensor.electricity_today'].attributes.last_reset = '2026-12-05T00:00:00Z';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0]).toMatchObject({
+      cop: null, detail: 'Meters started their periods at different times',
+    });
+    h.states['sensor.electricity_today'].attributes.last_reset = '2026-12-06T00:00:00+00:00';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0].cop).toBe(3);
+    h.states['sensor.electricity_today'].attributes.status = 'paused';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0].detail).toBe('A meter is paused');
+    delete h.states['sensor.electricity_today'].attributes.status;
+    h.states['sensor.electricity_today'].state = '0';
+    expect(deriveState(meterConfig, h).efficiency?.periods[0].cop).toBeNull();
+  });
+
+  it('uses measured water flow and gives zero flow priority over pump inference', () => {
+    const flow = 'sensor.volume_flow';
+    const c = cfg({ efficiency: { water: true } }, { ...E, heat_output: undefined, primary_flow_rate: flow });
+    const running = deriveState(c, withOverrides([[flow, '1.2', 'm³/h']]));
+    expect(running.kpi.heatKw).toBeCloseTo(4.884, 2);
+    expect(running.kpi.cop).toBeCloseTo(3.015, 2);
+    const stopped = deriveState(c, withOverrides([[flow, '0', 'L/min']]));
+    expect(stopped.primaryFlow).toBe(false);
+    expect(stopped.kpi.heatKw).toBe(0);
+    expect(stopped.kpi.cop).toBeNull();
+    const unknownFluid = deriveState({ ...c, efficiency: { ...c.efficiency, water: false } }, withOverrides([[flow, '20', 'L/min']]));
+    expect(unknownFluid.kpi.heatKw).toBeNull();
+  });
+});

@@ -9,6 +9,15 @@ export const SEPARATOR_LABELS = {
 } as const;
 export type Separator = keyof typeof SEPARATOR_LABELS;
 export const SEPARATORS = Object.keys(SEPARATOR_LABELS) as Separator[];
+export const COP_PERIODS = ['day', 'month', 'season'] as const;
+export type CopPeriod = typeof COP_PERIODS[number];
+export const COP_PERIOD_LABELS: Record<CopPeriod, string> = { day: 'Today', month: 'This month', season: 'Season' };
+
+interface EnergyPair {
+  heat?: string;
+  electricity?: string;
+}
+
 export const MAX_ZONES = 8;
 export const MAX_STATISTICS = 8;
 
@@ -16,7 +25,7 @@ export const MAX_STATISTICS = 8;
 export const ROLES = [
   'outdoor_temp', 'flow_temp', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
   'compressor_running', 'defrost', 'auxiliary_heat', 'secondary_pump_running',
-  'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
+  'primary_flow_rate', 'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
 
@@ -47,6 +56,12 @@ export interface HeatPumpCardConfig {
   buffer: { litres: number };
   inline_volumiser: boolean;
   separator: Separator;
+  efficiency: {
+    scope?: string;
+    defrost: 'included' | 'excluded' | 'unknown';
+    water: boolean;
+    periods: Partial<Record<CopPeriod, EnergyPair>>;
+  };
   mixing_valve: boolean;
   secondary_pump: boolean;
   /** Heat emitters, one entry per zone (max 8). Legacy `emitters`/`entities.zones` lists are migrated into this. */
@@ -173,6 +188,8 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     return { entity: typeof o.entity === 'string' ? o.entity : entity, above: typeof o.above === 'number' ? o.above : above };
   };
   const div = obj(rules.diverter);
+  const efficiency = obj(r.efficiency);
+  const periods = obj(efficiency.periods);
 
   return {
     type: r.type,
@@ -188,6 +205,17 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
     inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
     separator: SEPARATORS.includes(r.separator) ? r.separator : 'buffer',
+    efficiency: {
+      scope: str(efficiency.scope)?.trim() || undefined,
+      defrost: efficiency.defrost === 'included' || efficiency.defrost === 'excluded' ? efficiency.defrost : 'unknown',
+      water: efficiency.water === true,
+      periods: Object.fromEntries(COP_PERIODS.flatMap((period) => {
+        const pair = obj(periods[period]);
+        const heat = str(pair.heat);
+        const electricity = str(pair.electricity);
+        return heat || electricity ? [[period, { heat, electricity }]] : [];
+      })),
+    },
     mixing_valve: r.mixing_valve === true,
     secondary_pump: r.secondary_pump !== false && (r.template === 'buffered' || r.template === 'separated'),
     zones,

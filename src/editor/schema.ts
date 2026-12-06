@@ -1,5 +1,5 @@
 /** Pure helpers for the options editor: immutable updates that keep YAML-only keys, aligned list rows, form schemas. */
-import {
+import { COP_PERIODS, COP_PERIOD_LABELS,
   defaultCircuit, legacyZones, MAX_STATISTICS, MAX_ZONES, type Circuit, type RoleName, type ZoneType,
 } from '../config';
 
@@ -95,11 +95,32 @@ const num = (name: string, label: string, path: Path, min: number, max: number, 
 const bool = (name: string, label: string, path: Path): TabField =>
   ({ field: { name, label, selector: { boolean: {} } }, path });
 
-export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats'] as const;
+export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency'] as const;
 export type TabId = (typeof TABS)[number];
 
 /** Field groups for the form-driven tabs (Zones and Floor stats are list editors, built by hand). */
-export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits', TabSection[]> = {
+export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency', TabSection[]> = {
+  efficiency: [
+    { title: 'Meter scope', fields: [
+      { field: { name: 'scope', label: 'Equipment included in the COP figures', selector: { text: {} } }, path: ['efficiency', 'scope'] },
+      { field: { name: 'defrost', label: 'Defrost losses in the heat energy counters', selector: { select: { mode: 'dropdown', options: [
+        { value: 'unknown', label: 'Unknown' }, { value: 'included', label: 'Included' }, { value: 'excluded', label: 'Excluded' },
+      ] } } }, path: ['efficiency', 'defrost'] },
+    ] },
+    { title: 'Live thermal power from flow', fields: [
+      ent('primary_flow_rate', 'Measured primary flow rate (optional)', ['sensor']),
+      bool('water', 'Calculate thermal power with the water formula', ['efficiency', 'water']),
+    ] },
+    ...COP_PERIODS.map((period) => ({
+      title: COP_PERIOD_LABELS[period],
+      fields: [
+        { field: { name: 'heat', label: 'Thermal energy counter', selector: { entity: { domain: ['sensor'], device_class: ['energy'] } } },
+          path: ['efficiency', 'periods', period, 'heat'] },
+        { field: { name: 'electricity', label: 'Electrical energy counter', selector: { entity: { domain: ['sensor'], device_class: ['energy'] } } },
+          path: ['efficiency', 'periods', period, 'electricity'] },
+      ],
+    })),
+  ],
   heat_pump: [
     { fields: [
       { field: { name: 'template', label: 'Layout', selector: { select: { mode: 'dropdown', options: [

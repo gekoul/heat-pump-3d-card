@@ -12,7 +12,7 @@ import {
 type Raw = Record<string, any>;
 
 const TAB_LABELS: Record<TabId, string> = {
-  heat_pump: 'Heat pump', tanks: 'Tanks', circuits: 'Circuits', zones: 'Zones', stats: 'Floor stats',
+  heat_pump: 'Heat pump', tanks: 'Tanks', circuits: 'Circuits', zones: 'Zones', stats: 'Floor stats', efficiency: 'Efficiency',
 };
 const TYPE_LABELS: Record<ZoneType, string> = { underfloor: 'Underfloor', radiator: 'Radiator', fan_coil: 'Fan coil' };
 const TYPE_ICONS: Record<ZoneType, { mdi: string; glyph: string }> = {
@@ -363,6 +363,7 @@ export class HeatPump3dCardEditor extends LitElement {
       ${this._tabBar()}
       <div id="panel" role="tabpanel" aria-labelledby="tab-${t}">
         ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
+          : t === 'efficiency' ? html`<p class="hint">Choose heat and electricity counters for the same period and equipment. Use the water formula only for a water loop with paired supply and return probes.</p>${this._sections(TAB_FIELDS.efficiency)}`
           : isSchematicTemplate(this._config.template) && t === 'tanks' ? this._schematicEquipment()
           : this._config.template === 'direct' && t === 'circuits'
             ? html`<p class="hint">All emitters use the primary circuit. Map its pump in the Heat pump tab.</p>`

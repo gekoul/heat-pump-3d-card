@@ -10,6 +10,7 @@ The buffered layout works without COP, energy meters, or room sensors. For a use
 | Electrical input | A live power sensor for the heat pump's electrical supply, in W or kW. An optional compressor-running entity can supply compressor state independently. |
 | Reported COP | A unitless COP entity from the heat pump or integration. Check the source to see whether it is instantaneous or covers a period. |
 | Calculated live heating COP | A thermal output sensor and an electricity sensor, both in W or kW and scoped to the same equipment. The card divides positive thermal output by positive electrical input. |
+| Live thermal power from measured water flow | A live primary flow meter, paired supply and return probes, and the water calculation enabled under **Efficiency**. Use a thermal meter calibrated for the fluid if the loop contains glycol. |
 | Estimated thermal transfer | Supply and return temperatures with a fixed primary flow rate in L/min. The estimate retains its sign and is excluded from the calculated live COP. |
 
 The heating COP display is suppressed during recognised cooling, defrost and auxiliary heat. A temperature pair alone cannot establish thermal output. A thermostat setpoint is not a water temperature.
@@ -23,7 +24,24 @@ The heating COP display is suppressed during recognised cooling, defrost and aux
 
 ## Daily, monthly and seasonal COP
 
-The card can display an existing period COP helper as a statistics tile. Automatic calculation of period COP is a later phase.
+Open the **Efficiency** tab. For each period you want to monitor, choose one thermal energy counter and one electrical energy counter. Leave the other periods blank. Enter the equipment covered by both meters and whether the thermal total includes defrost losses. The card displays period COP beneath the main readings. Expand a period for the input totals and any data issue.
+
+Use **period totals** for today, this month or the season to date. For example, create a pair of daily Home Assistant Utility Meter helpers from your cumulative heat and electricity feeds, using the same rollover and offset. For a season, use counters that start together on the season's agreed start date. Map them in the **Season** fields. The card reads the totals supplied by Home Assistant and does not subtract historic readings from lifetime counters.
+
+```yaml
+efficiency:
+  scope: Heat pump, including space heating and cylinder charging
+  defrost: included
+  periods:
+    day:
+      heat: sensor.heat_pump_heat_today
+      electricity: sensor.heat_pump_electricity_today
+    month:
+      heat: sensor.heat_pump_heat_this_month
+      electricity: sensor.heat_pump_electricity_this_month
+```
+
+The card accepts Wh, kWh or MWh and converts both totals to kWh. It suppresses the ratio for a missing or paused counter, incompatible units, different reported reset times, or a zero electrical total. When one or both counters lack a reset timestamp, it uses the period you configured. Confirm matching boundaries before comparing those figures. A counter that still reports a number may lag behind a device outage. Check the meter's update history if a total appears stuck. If you already have a period COP entity, it can still be displayed as a statistics tile.
 
 For a period helper, divide useful thermal energy delivered by electrical energy consumed over the same period and measurement scope. For example, 36 kWh of thermal energy divided by 12 kWh of electricity gives a COP of 3.0. Use the ratio of period totals, with a missing result when there is no valid denominator. Keep cooling energy separate from heating and include defrost losses in heating totals when your metering supports it.
 

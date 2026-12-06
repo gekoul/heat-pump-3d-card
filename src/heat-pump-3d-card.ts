@@ -1,9 +1,9 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from './types';
-import { isSchematicTemplate, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type Separator } from './config';
+import { COP_PERIOD_LABELS, isSchematicTemplate, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
-import { formatCop, formatPower, formatTemp, MODE_LABEL } from './ui/format';
+import { formatCop, formatPower, formatStat, formatTemp, MODE_LABEL } from './ui/format';
 import { readText } from './state/read';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
 import './ui/hud';
@@ -31,6 +31,11 @@ export class HeatPump3dCard extends LitElement {
     :host { display: block; }
     ha-card { overflow: hidden; background: #070a12; }
     .status { padding: 16px; background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--primary-text-color, #222); }
+    .period-cop { padding: 12px 16px; background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--primary-text-color, #222); }
+    .status .period-cop { padding: 12px 0 0; }
+    .period-cop h3, .period-cop p { margin: 0 0 6px; font-size: 0.875rem; }
+    .period-cop details { padding: 4px 0; }
+    .period-cop summary { cursor: pointer; }
     .status h2 { margin: 0 0 8px; font-size: 1rem; }
     .status p { margin: 0; color: var(--secondary-text-color, #555); }
     .readings { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0 0; }
@@ -121,6 +126,9 @@ export class HeatPump3dCard extends LitElement {
 
   /** Sections view: the hero wants the full width. */
   getGridOptions(): Record<string, unknown> {
+    if (this._config?.view !== 'status' && Object.keys(this._config?.efficiency.periods ?? {}).length) {
+      return { columns: 'full', rows: 'auto' };
+    }
     return this._config?.view === 'status'
       ? { columns: 6, rows: 'auto', min_columns: 3 }
       : isSchematicTemplate(this._config?.template) ? { columns: 'full', rows: 'auto' }
@@ -285,6 +293,24 @@ export class HeatPump3dCard extends LitElement {
     </section>`;
   }
 
+  private _efficiencyView() {
+    const efficiency = this._state?.efficiency;
+    if (!efficiency?.periods.length) return nothing;
+    const defrost = efficiency.defrost === 'included' ? 'Defrost losses included'
+      : efficiency.defrost === 'excluded' ? 'Defrost losses excluded' : 'Defrost coverage unknown';
+
+    return html`<section class="period-cop" aria-label="Period efficiency">
+      <h3>Period efficiency</h3>
+      <p>${efficiency.scope ?? 'Meter scope unspecified'} · ${defrost}</p>
+      ${efficiency.periods.map((reading) => html`<details>
+        <summary>${COP_PERIOD_LABELS[reading.period]} · ${reading.cop === null ? 'COP unavailable' : 'COP ' + formatCop(reading.cop)}</summary>
+        <p>Heat ${reading.heatKwh === null ? '—' : formatStat(reading.heatKwh, 'kWh')}
+          · Electricity ${reading.electricityKwh === null ? '—' : formatStat(reading.electricityKwh, 'kWh')}</p>
+        <p>${reading.detail}</p>
+      </details>`)}
+    </section>`;
+  }
+
   private _statusView(schematic?: HeatPumpCardConfig) {
     const s = this._state;
     const e = this._config?.entities;
@@ -305,9 +331,10 @@ export class HeatPump3dCard extends LitElement {
       ${available.length ? html`<dl class="readings">
         ${available.map(([label, value, format]) => html`<div><dt>${label}</dt><dd>${format(value ?? null)}</dd></div>`)}
       </dl>` : nothing}
-      ${!mode && !available.length ? html`<p>${e?.duty || e?.flow_temp
+      ${!mode && !available.length && !s?.efficiency?.periods.length ? html`<p>${e?.duty || e?.flow_temp
         ? 'Waiting for a reading from the selected entities.'
         : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
+      ${this._efficiencyView()}
       ${schematic?.template === 'separated' ? this._separatedSchematic(schematic)
         : schematic ? this._directSchematic(schematic) : nothing}
     </section></ha-card>`;
@@ -325,6 +352,7 @@ export class HeatPump3dCard extends LitElement {
           : nothing}
         <button class="engbtn ${this._engineer ? 'on' : ''}" @click=${() => this._toggleEngineer()}>Engineer view</button>
       </div>
+      ${this._efficiencyView()}
     </ha-card>`;
   }
 }

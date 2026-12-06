@@ -122,7 +122,7 @@ describe('options editor', () => {
     expect('control' in c.zones[0]).toBe(false);
   });
   it('tabs_cover_every_role_once', () => {
-    expect(TABS).toEqual(['heat_pump', 'tanks', 'circuits', 'zones', 'stats']);
+    expect(TABS).toEqual(['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency']);
     const paths = Object.values(TAB_FIELDS).flat().flatMap((s) => s.fields.map((f) => f.path.join('.')));
     for (const r of ROLES) expect(paths.filter((p) => p === `entities.${r}`)).toHaveLength(1);
     expect(paths).toContain('circuits.direct.pump');
@@ -177,8 +177,8 @@ describe('options editor', () => {
     expect(seen.at(-1)!.buffer.litres).toBe(600);
     // every TAB_FIELDS field is a plain control on its own tab
     let total = 0;
-    for (const [i, id] of (['heat_pump', 'tanks', 'circuits'] as const).entries()) {
-      await openTab(ed, i);
+    for (const id of ['heat_pump', 'tanks', 'circuits', 'efficiency'] as const) {
+      await openTab(ed, TABS.indexOf(id));
       const n = TAB_FIELDS[id].reduce((k, s) => k + s.fields.length, 0);
       expect(ed.shadowRoot!.querySelectorAll('[data-field]').length).toBe(n);
       total += n;
@@ -199,7 +199,7 @@ describe('options editor', () => {
   it('tabs_render_and_switch', async () => {
     const ed = await mountEditor(HeatPump3dCard.getStubConfig());   // test helper: create, setConfig, append, await updateComplete
     const tabs = [...ed.shadowRoot!.querySelectorAll('[role="tab"]')].map((t) => t.textContent!.trim());
-    expect(tabs).toEqual(['Heat pump', 'Tanks', 'Circuits', 'Zones', 'Floor stats']);
+    expect(tabs).toEqual(['Heat pump', 'Tanks', 'Circuits', 'Zones', 'Floor stats', 'Efficiency']);
     (ed.shadowRoot!.querySelectorAll('[role="tab"]')[3] as HTMLElement).click(); await ed.updateComplete;
     expect(ed.shadowRoot!.textContent).toContain('Add zone (0 of 8)');
     expect(tabEl(ed, 3).getAttribute('aria-selected')).toBe('true');
@@ -409,5 +409,21 @@ it('shows shared tees for a two-pipe buffer and separate lower returns for a thr
   expect(svg().getAttribute('aria-label')).toContain('return connect separately');
   expect(svg().querySelector('.return-line')?.getAttribute('d')).not.toBe(sharedReturn);
   expect(root.querySelector('.schematic')?.textContent).toContain('35.0 °C');
+  card.remove();
+});
+
+it('shows metered period COP and scope in the simple status card', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  card.setConfig({ view: 'status', efficiency: { scope: 'Heat pump and pumps', defrost: 'excluded',
+    periods: { day: { heat: 'sensor.heat_today', electricity: 'sensor.electric_today' } } } });
+  card.hass = { states: {
+    'sensor.heat_today': { entity_id: 'sensor.heat_today', state: '36', attributes: { unit_of_measurement: 'kWh' } },
+    'sensor.electric_today': { entity_id: 'sensor.electric_today', state: '12', attributes: { unit_of_measurement: 'kWh' } },
+  } };
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const panel = card.shadowRoot?.querySelector('.period-cop');
+  expect(panel?.textContent).toContain('Today · COP 3.00');
+  expect(panel?.textContent).toContain('Heat pump and pumps · Defrost losses excluded');
   card.remove();
 });
