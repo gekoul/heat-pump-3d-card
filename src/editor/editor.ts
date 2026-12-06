@@ -422,6 +422,11 @@ export class HeatPump3dCardEditor extends LitElement {
         ${this._segment(['status', 'plant'] as const, { status: 'Simple status', plant: 'Plant layout' }, view,
           (next) => this.updateConfig(['view'], next))}
       </div>
+      <label class="field">
+        <input type="checkbox" .checked=${this._config.overview === true}
+          @change=${(event: Event) => this.updateConfig(['overview'], (event.currentTarget as HTMLInputElement).checked)}>
+        Show Overview and 24-hour history
+      </label>
       ${view === 'status'
         ? html`${this._quickSetup()}<details><summary>Additional readings and 3D options</summary>${tabs}</details>`
         : tabs}`;

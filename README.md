@@ -171,6 +171,14 @@ Select **Show 2D** on the buffered 3D card for a live schematic. Use **Show 3D**
 
 Open **Equipment details** to inspect mapped readings and open their native Home Assistant entity dialogs. Add a **Target supply temperature** sensor in the **Heat pump** tab to see the target alongside actual supply and return readings.
 
+## Overview and history
+
+New cards include **Overview**. On an existing card, enable **Show Overview and 24-hour history** in the visual editor or set `overview: true` in YAML. The panel reuses your configured mode, supply and return water, outdoor temperature, electrical input, and hot-water cylinder entities. Map a daily electricity counter under **Efficiency** to see electricity today, even without a heat meter.
+
+Open **Last 24 hours** to load recorded sensor readings and operating-mode changes from Home Assistant. The charts share a time range and each numeric chart has its own scale. Select **Refresh history** to fetch a new 24-hour window. Entities excluded from Recorder may have no history. Recorded unavailable readings appear as gaps. An old **Last reported** timestamp shows when Home Assistant last received a reading. Some integrations report only when the value changes.
+
+[Home Assistant History](https://www.home-assistant.io/integrations/history/)
+
 ## Editor field help
 
 Select **?** next to an entity field for an explanation of what it measures and which Home Assistant reading to choose. For example, **Return water temperature** is the water coming back into the heat pump. **Supply water temperature** is the water leaving it.
