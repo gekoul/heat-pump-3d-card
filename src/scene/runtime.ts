@@ -1,5 +1,5 @@
 /**
- * The three.js side of the card (loaded lazily as its own chunk).
+ * The Three.js scene and its embedded component models.
  * Builds template T1 from the GLB library and animates it from PlantState. Never rebuilds on state changes.
  */
 import * as THREE from 'three';
@@ -24,6 +24,11 @@ import { loopColor } from './zones';
 
 type Manifest = Record<string, { nodes: string[]; stretch?: { base: number; length: number; scale: string[]; innerDiameter: number }; loopLength?: number }>;
 const MANIFEST = manifestJson as Manifest;
+const MODEL_URLS = import.meta.glob<string>('../../assets/*.glb', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+});
 
 const HOT = 0xff6a2b, COLD = 0x3a9dff, WARM = 0xffa04d, COOL = 0x6fb8ff, REF_GAS = 0xff8fd0, REF_LIQ = 0xb69cff;
 const PULSE_SPACING = 0.32; // metres between flow pulses
@@ -91,20 +96,23 @@ const COOL_SUPPLY = 0x3a9dff, COOL_RETURN = 0x9fe0ff;
 /* ----------------------------------------------------------------- runtime */
 
 export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, opts: EngineOptions): Promise<Engine> {
-  const base = opts.assetBase ?? (globalThis as { HP3D_ASSET_BASE?: string }).HP3D_ASSET_BASE ?? new URL(/* @vite-ignore */ './assets/', import.meta.url).href;
+  const base = opts.assetBase ?? (globalThis as { HP3D_ASSET_BASE?: string }).HP3D_ASSET_BASE;
   const disposables: { dispose(): void }[] = [];
 
   // --- models (loaded BEFORE any GPU resources exist, so a failed load leaks nothing) ---------
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const load = (name: string) =>
-    loader.loadAsync(`${base}${name}.glb`).then(
+  const load = (name: string) => {
+    const url = base ? `${base}${name}.glb` : MODEL_URLS[`../../assets/${name}.glb`];
+    if (!url) throw new Error(`Missing bundled model: ${name}.glb`);
+    return loader.loadAsync(url).then(
       (g) => g.scene,
       (e: unknown) => {
         const status = (e as { target?: { status?: number } })?.target?.status;
         throw new Error(`${name}.glb: ${status ?? (e as Error)?.message ?? 'failed to load'}`);
       },
     );
+  };
   const names = ['outdoor_split', 'hydro_split', 'dhw_cylinder', 'buffer_tank', 'diverter_3way', 'mixing_valve', 'circulator',
     'manifold_port', 'manifold_end', 'ufh_panel', 'expansion_vessel'];
   const loaded = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await load(n)] as const))) as Record<string, THREE.Group>;

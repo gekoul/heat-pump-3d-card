@@ -1,0 +1,63 @@
+name: Release dashboard card
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release.yml]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Check the installable bundle
+        run: |
+          test "$(find dist -type f | wc -l)" -eq 1
+          test -s dist/heat-pump-3d-card.js
+          node --check dist/heat-pump-3d-card.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heat-pump-3d-card
+          path: dist/heat-pump-3d-card.js
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: heat-pump-3d-card
+          path: dist
+      - name: Publish the HACS release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="v$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$version" ]]; then
+            echo "Package version must match the release tag ($GITHUB_REF_NAME)." >&2
+            exit 1
+          fi
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "Release $version already exists."
+            exit 0
+          fi
+          gh release create "$version" dist/heat-pump-3d-card.js \
+            --target "$GITHUB_SHA" --title "$version" --generate-notes
