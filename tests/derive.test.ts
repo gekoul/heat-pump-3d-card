@@ -418,3 +418,36 @@ describe('installer efficiency', () => {
     expect(unknownFluid.kpi.heatKw).toBeNull();
   });
 });
+
+describe('boiler and hybrid sources', () => {
+  const running = 'binary_sensor.boiler';
+  const boilerPump = 'binary_sensor.boiler_pump';
+  const supply = 'sensor.boiler_supply';
+  const fuel = 'sensor.fuel_energy';
+  const secondary = 'binary_sensor.distribution_pump';
+
+  it('uses boiler readings alone in a boiler plant and leaves COP unset', () => {
+    const c = cfg({ template: 'separated', source: 'boiler' }, {
+      ...E, duty: undefined, boiler_running: running, boiler_pump: boilerPump, boiler_supply: supply, boiler_fuel_energy: fuel,
+    });
+    const s = deriveState(c, withOverrides([[running, 'on'], [boilerPump, 'on'], [supply, '62', '°C'], [fuel, '30', 'kWh']]));
+    expect(s).toMatchObject({ mode: 'heating', compressor: null, primaryFlow: true, boiler: { running: true, pump: true, fuelKwh: 30 } });
+    expect(s.temps.flow).toBe(62);
+    expect(s.kpi).toMatchObject({ powerKw: null, heatKw: null, cop: null });
+  });
+
+  it('supports independent boiler activity and requires a dedicated COP meter declaration', () => {
+    const c = cfg({ template: 'separated', source: 'hybrid', dhw: { enabled: true }, efficiency: { periods: {
+      day: { heat: 'sensor.heat_today', electricity: 'sensor.electricity_today' },
+    } } }, { ...E, boiler_running: running, boiler_pump: boilerPump, secondary_pump_running: secondary });
+    const h = withOverrides([[running, 'on'], [boilerPump, 'on'], [secondary, 'on'],
+      ['sensor.heat_today', '36', 'kWh'], ['sensor.electricity_today', '12', 'kWh']]);
+    const s = deriveState(c, h);
+    expect(s).toMatchObject({ compressor: true, primaryFlow: true, secondaryFlow: true, boiler: { running: true, pump: true } });
+    expect(s.kpi.cop).toBeNull();
+    expect(s.efficiency?.periods[0].cop).toBeNull();
+    const dedicated = deriveState({ ...c, efficiency: { ...c.efficiency, heat_pump_only: true } }, h);
+    expect(dedicated.kpi.cop).toBeCloseTo(3.27, 2);
+    expect(dedicated.efficiency?.periods[0].cop).toBe(3);
+  });
+});

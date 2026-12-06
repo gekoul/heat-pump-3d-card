@@ -6,7 +6,7 @@ import '../src/editor/editor';
 import { validateConfig, ROLES } from '../src/config';
 import {
   addZone, removeZone, moveZone, setZoneField, setZoneType, zonesOf, zonesOnCircuit, zoneEntityDomains,
-  addStat, removeStat, setPath, TABS, TAB_FIELDS,
+  addStat, removeStat, setPath, TABS, TAB_FIELDS, BOILER_FIELDS,
 } from '../src/editor/schema';
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -123,7 +123,7 @@ describe('options editor', () => {
   });
   it('tabs_cover_every_role_once', () => {
     expect(TABS).toEqual(['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency']);
-    const paths = Object.values(TAB_FIELDS).flat().flatMap((s) => s.fields.map((f) => f.path.join('.')));
+    const paths = [...Object.values(TAB_FIELDS).flat(), ...BOILER_FIELDS].flatMap((s) => s.fields.map((f) => f.path.join('.')));
     for (const r of ROLES) expect(paths.filter((p) => p === `entities.${r}`)).toHaveLength(1);
     expect(paths).toContain('circuits.direct.pump');
   });
@@ -425,5 +425,20 @@ it('shows metered period COP and scope in the simple status card', async () => {
   const panel = card.shadowRoot?.querySelector('.period-cop');
   expect(panel?.textContent).toContain('Today · COP 3.00');
   expect(panel?.textContent).toContain('Heat pump and pumps · Defrost losses excluded');
+  card.remove();
+});
+
+it('shows parallel boiler and heat-pump activity beside distinct hot-water routing', async () => {
+  const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
+  card.setConfig({ template: 'separated', source: 'hybrid', dhw: { enabled: true },
+    entities: { duty: 'sensor.mode', boiler_running: 'binary_sensor.boiler', boiler_pump: 'binary_sensor.boiler_pump' } });
+  card.hass = { states: Object.fromEntries([
+    ['sensor.mode', 'DHW'], ['binary_sensor.boiler', 'on'], ['binary_sensor.boiler_pump', 'on'],
+  ].map(([entity_id, state]) => [entity_id, { entity_id, state, attributes: {} }])) };
+  document.body.appendChild(card);
+  await card.updateComplete;
+  const text = card.shadowRoot?.querySelector('.schematic')?.textContent?.replace(/\s+/g, ' ');
+  expect(text).toContain('Parallel boiler on heating branch · Running');
+  expect(text).toContain('Hot-water cylinder Heat-pump branch');
   card.remove();
 });

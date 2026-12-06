@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from './types';
-import { COP_PERIOD_LABELS, isSchematicTemplate, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type Separator } from './config';
+import { COP_PERIOD_LABELS, isSchematicTemplate, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatStat, formatTemp, MODE_LABEL } from './ui/format';
@@ -247,12 +247,12 @@ export class HeatPump3dCard extends LitElement {
     </section>`;
   }
 
-  private _separatorDiagram(separator: Separator) {
+  private _separatorDiagram(separator: Separator, source: HeatSource) {
     const { supply, return: returnPath, description } = SEPARATOR_PLUMBING[separator];
     const tankLabel = separator === 'header' ? 'Header' : 'Buffer';
     return html`<svg class="separator-diagram" viewBox="0 0 360 150" role="img"
       aria-label=${SEPARATOR_LABELS[separator] + '. ' + description}>
-      <text x="68" y="24" text-anchor="middle">Heat pump</text>
+      <text x="68" y="24" text-anchor="middle">${source === 'boiler' ? 'Boiler' : source === 'hybrid' ? 'Shared source loop' : 'Heat pump'}</text>
       <text x="292" y="24" text-anchor="middle">Distribution</text>
       <path d="M 68 45 V 131 M 292 45 V 131" stroke="currentColor" fill="none" stroke-width="1.5" />
       <path class="supply-line" d=${supply} fill="none" stroke-width="2.5" />
@@ -271,6 +271,8 @@ export class HeatPump3dCard extends LitElement {
     const sourcePath = (route: 'heating' | 'dhw') =>
       s?.primaryFlow === true && s.diverter === null ? 'Route unknown'
         : s?.primaryFlow === true && s.diverter !== route ? 'Other branch selected' : label(s?.primaryFlow);
+    const boiler = s?.boiler;
+    const boilerActive = cfg.source === 'hybrid' && boiler?.pump === true;
     const circuits = [
       { id: 'mixed', name: cfg.mixing_valve ? 'Mixed distribution circuit' : 'Distribution circuit', flow: s?.secondaryFlow },
       { id: 'direct', name: 'Unmixed distribution circuit', flow: s?.directFlow },
@@ -279,15 +281,21 @@ export class HeatPump3dCard extends LitElement {
 
     return html`<section class="schematic" aria-label="Hydraulically separated system">
       <h3>Hydraulically separated plant</h3>
-      <div class="pipe-node">${cfg.unit.kind === 'monobloc' ? 'Monobloc heat pump' : 'Split heat pump and indoor hydro unit'}</div>
-      <div class="pipe-link">Primary supply and return ↕</div>
+      ${cfg.source !== 'boiler' ? html`<div class="pipe-node">${cfg.unit.kind === 'monobloc' ? 'Monobloc heat pump' : 'Split heat pump and indoor hydro unit'}
+        ${cfg.source === 'hybrid' ? html` · ${s?.compressor === true ? 'Compressor running' : s?.compressor === false ? 'Compressor off' : 'No activity data'}` : nothing}
+      </div>` : nothing}
+      ${cfg.source === 'boiler' ? html`<div class="pipe-node">Boiler · ${boiler?.running === true ? 'Running'
+        : boiler?.running === false ? 'Off' : 'No activity data'} · ${label(boiler?.pump)}</div>` : nothing}
+      <div class="pipe-link">${cfg.source === 'hybrid' ? 'Heat-pump supply and return ↕' : 'Primary supply and return ↕'}</div>
       ${cfg.dhw.enabled ? html`<div class="pipe-node">Diverter valve · ${s?.diverter === 'dhw' ? 'Hot water'
         : s?.diverter === 'heating' ? 'Space heating' : 'Position unknown'}</div>` : nothing}
       <ul class="branches">
-        <li class="pipe-node" ?data-active=${s?.primaryFlow === true && s.diverter === 'heating'}>
+        <li class="pipe-node" ?data-active=${boilerActive || (s?.primaryFlow === true && s.diverter === 'heating')}>
           <strong>${SEPARATOR_LABELS[cfg.separator]}</strong>
-          <span>Heat-pump side · ${sourcePath('heating')}</span>
-          ${this._separatorDiagram(cfg.separator)}
+          <span>${cfg.source === 'boiler' ? 'Boiler' : 'Heat-pump'} side · ${sourcePath('heating')}</span>
+          ${cfg.source === 'hybrid' ? html`<span>Parallel boiler on heating branch · ${boiler?.running === true ? 'Running'
+            : boiler?.running === false ? 'Off' : 'No activity data'} · ${label(boiler?.pump)}</span>` : nothing}
+          ${this._separatorDiagram(cfg.separator, cfg.source)}
           ${cfg.separator !== 'header' && s?.temps.bufTop != null ? html`<span>Top probe · ${formatTemp(s.temps.bufTop)}</span>` : nothing}
           ${cfg.separator !== 'header' && s?.temps.bufBottom != null ? html`<span>Bottom probe · ${formatTemp(s.temps.bufBottom)}</span>` : nothing}
           <div class="pipe-link">Separate distribution supply and return ↕</div>
@@ -303,7 +311,8 @@ export class HeatPump3dCard extends LitElement {
           </ul>
         </li>
         ${cfg.dhw.enabled ? html`<li class="pipe-node" ?data-active=${s?.primaryFlow === true && s.diverter === 'dhw'}>
-          <strong>Hot-water cylinder</strong><span>Primary branch · ${sourcePath('dhw')}</span>
+          <strong>Hot-water cylinder</strong>
+          <span>${cfg.source === 'hybrid' ? 'Heat-pump branch' : 'Primary branch'} · ${sourcePath('dhw')}</span>
         </li>` : nothing}
       </ul>
     </section>`;
@@ -332,6 +341,7 @@ export class HeatPump3dCard extends LitElement {
     const s = this._state;
     if (!cfg || !s) return nothing;
     const e = cfg.entities;
+    const boiler = s.boiler;
     const rows = [
       { title: 'Supply water', entity: e.flow_temp, value: formatTemp(s.temps.flow) },
       { title: 'Target supply', entity: e.flow_target, value: formatTemp(s.temps.target ?? null) },
@@ -341,6 +351,12 @@ export class HeatPump3dCard extends LitElement {
       { title: 'Distribution pump', entity: e.secondary_pump_running ?? e.secondary_pump_power, value: s.reasons.secondary },
       { title: 'Unmixed circuit pump', entity: cfg.circuits.direct.pump, value: s.reasons.direct },
       { title: 'Diverter valve', entity: e.diverter, value: s.reasons.diverter },
+      ...(boiler ? [
+        { title: 'Boiler supply', entity: e.boiler_supply, value: formatTemp(boiler.supply) },
+        { title: 'Boiler return', entity: e.boiler_return, value: formatTemp(boiler.ret) },
+        { title: 'Boiler electricity', entity: e.boiler_electricity, value: formatPower(boiler.electricityKw) },
+        { title: 'Boiler fuel energy', entity: e.boiler_fuel_energy, value: boiler.fuelKwh === null ? 'No data' : formatStat(boiler.fuelKwh, 'kWh') },
+      ] : []),
       ...cfg.zones.map((zone, i) => ({
         title: zone.name || 'Zone ' + (i + 1),
         entity: zone.control ?? zone.temperature,
@@ -361,19 +377,22 @@ export class HeatPump3dCard extends LitElement {
   private _statusView(schematic?: HeatPumpCardConfig, bufferedFallback = false) {
     const s = this._state;
     const e = this._config?.entities;
+    const source = this._config?.source ?? 'heat_pump';
     const rawMode = this._hass ? readText(this._hass, e?.duty) : null;
     const mode = s && s.mode !== 'unknown' ? MODE_LABEL[s.mode] : rawMode;
     const readings = [
       ['Supply water', s?.temps.flow, formatTemp],
       ['Return water', s?.temps.ret, formatTemp],
       ['Hot water', s?.temps.dhwTop, formatTemp],
-      ['Electricity in', s?.kpi.powerKw, formatPower],
+      [source === 'hybrid' ? 'Heat pump electricity' : 'Electricity in', s?.kpi.powerKw, formatPower],
+      ['Boiler electricity', s?.boiler?.electricityKw, formatPower],
+      ['Boiler fuel energy', s?.boiler?.fuelKwh, (value: number | null) => formatStat(value, 'kWh')],
       [s?.kpi.copReported ? 'Reported COP' : 'Heating COP', s?.kpi.cop, formatCop],
     ] as const;
     const available = readings.filter(([, value]) => value != null);
 
     return html`<ha-card><section class="status">
-      <h2>Heat pump status</h2>
+      <h2>${source === 'boiler' ? 'Boiler status' : source === 'hybrid' ? 'Hybrid heating status' : 'Heat pump status'}</h2>
       ${bufferedFallback ? html`<div class="notice">
         ${this._error ? html`<p role="status">3D unavailable. ${this._error}</p>` : nothing}
         <button type="button" class="view-button" @click=${() => this._setSchematic(false)}>
@@ -385,7 +404,8 @@ export class HeatPump3dCard extends LitElement {
       </dl>` : nothing}
       ${!mode && !available.length && !s?.efficiency?.periods.length ? html`<p>${e?.duty || e?.flow_temp
         ? 'Waiting for a reading from the selected entities.'
-        : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
+        : source === 'boiler' ? 'Map your boiler running signal or supply temperature in the card editor.'
+          : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
       ${this._efficiencyView()}
       ${schematic && (schematic.template === 'separated' || bufferedFallback) ? this._separatedSchematic(schematic)
         : schematic ? this._directSchematic(schematic) : nothing}

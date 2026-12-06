@@ -1,11 +1,11 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
 import {
-  CIRCUITS, defaultCircuit, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS, SEPARATOR_LABELS,
+  CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS, SEPARATOR_LABELS,
   TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
 } from '../config';
 import {
-  addStat, addZone, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
+  addStat, addZone, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
   zoneEntityDomains, zonesOf, zonesOnCircuit, type Path, type TabField, type TabId, type TabSection,
 } from './schema';
 
@@ -300,6 +300,16 @@ export class HeatPump3dCardEditor extends LitElement {
       <button class="add" ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(this._config))}>+ Add statistic</button>`;
   }
 
+  private _sourceFields() {
+    const source = this._config.source ?? 'heat_pump';
+    return html`<div class="field">Heat source
+      ${this._segment(HEAT_SOURCES, { heat_pump: 'Heat pump', boiler: 'Boiler', hybrid: 'Parallel hybrid' }, source,
+        (value) => this.updateConfig(['source'], value))}
+      ${source === 'hybrid' ? html`<p class="hint">The boiler feeds the space-heating loop alongside the heat pump. The optional cylinder is on the heat-pump branch.</p>` : nothing}
+    </div>
+    ${source === 'heat_pump' ? nothing : this._sections(BOILER_FIELDS)}`;
+  }
+
   private _schematicEquipment() {
     return html`
       ${this._config.template === 'direct' ? html`<label class="field"><input type="checkbox" .checked=${this._config.inline_volumiser === true}
@@ -367,7 +377,8 @@ export class HeatPump3dCardEditor extends LitElement {
           : isSchematicTemplate(this._config.template) && t === 'tanks' ? this._schematicEquipment()
           : this._config.template === 'direct' && t === 'circuits'
             ? html`<p class="hint">All emitters use the primary circuit. Map its pump in the Heat pump tab.</p>`
-            : this._sections(TAB_FIELDS[t])}
+            : html`${t === 'heat_pump' && this._config.template === 'separated' ? this._sourceFields() : nothing}
+              ${this._sections(TAB_FIELDS[t])}`}
       </div>`;
     return html`
       <div class="field">Display

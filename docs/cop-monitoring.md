@@ -22,6 +22,10 @@ The heating COP display is suppressed during recognised cooling, defrost and aux
 - **Meter location.** Match the coverage of the meters. A heat meter on the radiator branch downstream of a buffer does not capture heat used for domestic hot water. If the heat pump's electricity meter covers both loads, a ratio using just that radiator branch is not whole-heat-pump COP.
 - **Operating cycle.** Watch heating, cylinder charging and defrost. Verify which measurements are live, and whether the heat meter records heat removed during defrost. If a heating-only register omits it, describe your result as excluding defrost losses.
 
+## COP on a hybrid system
+
+Select the hybrid source in the separated plant layout. Map the boiler's fuel and electrical readings separately. The card exposes heat-pump COP only after you confirm dedicated heat-pump metering in **Efficiency**. Use heat measured on the heat-pump circuit before it joins the boiler's heat, and match the electrical scope to it. A common meter downstream of both sources measures combined heat.
+
 ## Daily, monthly and seasonal COP
 
 Open the **Efficiency** tab. For each period you want to monitor, choose one thermal energy counter and one electrical energy counter. Leave the other periods blank. Enter the equipment covered by both meters and whether the thermal total includes defrost losses. The card displays period COP beneath the main readings. Expand a period for the input totals and any data issue.

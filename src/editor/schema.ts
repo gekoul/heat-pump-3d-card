@@ -95,6 +95,15 @@ const num = (name: string, label: string, path: Path, min: number, max: number, 
 const bool = (name: string, label: string, path: Path): TabField =>
   ({ field: { name, label, selector: { boolean: {} } }, path });
 
+export const BOILER_FIELDS: TabSection[] = [{ title: 'Boiler readings', fields: [
+  ent('boiler_running', 'Burner or electric heat running', ['binary_sensor', 'switch', 'sensor']),
+  ent('boiler_pump', 'Boiler circulator running', ['binary_sensor', 'switch', 'sensor']),
+  ent('boiler_supply', 'Boiler supply temperature', ['sensor']),
+  ent('boiler_return', 'Boiler return temperature', ['sensor']),
+  ent('boiler_fuel_energy', 'Boiler fuel energy (optional kWh counter)', ['sensor']),
+  ent('boiler_electricity', 'Boiler electrical power (optional)', ['sensor']),
+] }];
+
 export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency'] as const;
 export type TabId = (typeof TABS)[number];
 
@@ -102,6 +111,7 @@ export type TabId = (typeof TABS)[number];
 export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency', TabSection[]> = {
   efficiency: [
     { title: 'Meter scope', fields: [
+      bool('heat_pump_only', 'Hybrid systems: COP meters cover the heat pump alone', ['efficiency', 'heat_pump_only']),
       { field: { name: 'scope', label: 'Equipment included in the COP figures', selector: { text: {} } }, path: ['efficiency', 'scope'] },
       { field: { name: 'defrost', label: 'Defrost losses in the heat energy counters', selector: { select: { mode: 'dropdown', options: [
         { value: 'unknown', label: 'Unknown' }, { value: 'included', label: 'Included' }, { value: 'excluded', label: 'Excluded' },

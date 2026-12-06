@@ -153,6 +153,16 @@ zones:
     control: climate.ground_floor
 ```
 
+## Boiler and parallel hybrid
+
+Choose **Plant layout → Hydraulically separated**, then choose **Boiler** or **Parallel hybrid** under **Heat source**. This 2D layout shows a boiler feeding the heating side of the separator. In a hybrid, both heat sources can be active, and the optional hot-water cylinder is on the heat-pump diverter branch. A boiler-only cylinder can use the configured boiler diverter. Systems that pipe the boiler and heat pump in series or use the boiler for hybrid hot-water production need a different schematic.
+
+Map a boiler running signal and an optional boiler circulator signal. Boiler supply, return, fuel energy (Wh or kWh) and electric power are optional. If the boiler is electric, map its electrical power and leave the fuel counter blank. The card reports these inputs separately. It exposes no equipment control actions.
+
+For hybrid heat-pump COP, enable **COP meters cover the heat pump alone** under **Efficiency** after confirming the heat and electricity readings exclude the boiler and its output. A shared heat meter downstream of both sources cannot isolate heat-pump COP while both sources contribute.
+
+[Examples of parallel heat sources and separated systems](https://www.caleffi.com/en-us/blog/design-details-air-water-heat-pump)
+
 ## Everyday and installer views
 
 Select **Show 2D** on the buffered 3D card for a live schematic. Use **Show 3D** to return, or **Reset view** to reset the 3D camera after orbiting. The card switches to the live schematic if the 3D renderer fails. **Retry 3D** is available from the fallback. The 3D scene respects the browser's reduced-motion preference and uses static flow highlights in that mode.

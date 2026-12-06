@@ -18,6 +18,8 @@ interface EnergyPair {
   electricity?: string;
 }
 
+export const HEAT_SOURCES = ['heat_pump', 'boiler', 'hybrid'] as const;
+export type HeatSource = typeof HEAT_SOURCES[number];
 export const MAX_ZONES = 8;
 export const MAX_STATISTICS = 8;
 
@@ -25,7 +27,8 @@ export const MAX_STATISTICS = 8;
 export const ROLES = [
   'outdoor_temp', 'flow_temp', 'flow_target', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
   'compressor_running', 'defrost', 'auxiliary_heat', 'secondary_pump_running',
-  'primary_flow_rate', 'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
+  'primary_flow_rate', 'boiler_running', 'boiler_pump', 'boiler_supply', 'boiler_return', 'boiler_fuel_energy', 'boiler_electricity',
+  'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
 
@@ -56,10 +59,12 @@ export interface HeatPumpCardConfig {
   buffer: { litres: number };
   inline_volumiser: boolean;
   separator: Separator;
+  source: HeatSource;
   efficiency: {
     scope?: string;
     defrost: 'included' | 'excluded' | 'unknown';
     water: boolean;
+    heat_pump_only: boolean;
     periods: Partial<Record<CopPeriod, EnergyPair>>;
   };
   mixing_valve: boolean;
@@ -205,10 +210,12 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
     inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
     separator: r.template === 'separated' && SEPARATORS.includes(r.separator) ? r.separator : 'buffer',
+    source: r.template === 'separated' && HEAT_SOURCES.includes(r.source) ? r.source : 'heat_pump',
     efficiency: {
       scope: str(efficiency.scope)?.trim() || undefined,
       defrost: efficiency.defrost === 'included' || efficiency.defrost === 'excluded' ? efficiency.defrost : 'unknown',
       water: efficiency.water === true,
+      heat_pump_only: efficiency.heat_pump_only === true,
       periods: Object.fromEntries(COP_PERIODS.flatMap((period) => {
         const pair = obj(periods[period]);
         const heat = str(pair.heat);
