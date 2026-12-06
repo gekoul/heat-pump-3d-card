@@ -27,7 +27,7 @@ export interface PlantState {
   zones: ZoneState[];
   stats: { name: string; value: number | null; unit: string; text: string | null }[];
   temps: {
-    outdoor: number | null; flow: number | null; ret: number | null;
+    outdoor: number | null; flow: number | null; target?: number | null; ret: number | null;
     dhwTop: number | null; dhwBottom: number | null; bufTop: number | null; bufBottom: number | null;
     /** Direct circuit flow temperature (`circuits.direct.flow_temp`). */
     direct: number | null;
@@ -59,6 +59,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   const temps = {
     outdoor: readNumber(hass, e.outdoor_temp, 'temp_c'),
     flow: readNumber(hass, e.flow_temp, 'temp_c'),
+    target: readNumber(hass, e.flow_target, 'temp_c'),
     ret: readNumber(hass, e.return_temp, 'temp_c'),
     dhwTop: readNumber(hass, e.dhw_top, 'temp_c'),
     dhwBottom: readNumber(hass, e.dhw_bottom, 'temp_c'),

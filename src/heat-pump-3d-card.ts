@@ -15,7 +15,7 @@ const readEngineer = (): boolean => {
 };
 
 export class HeatPump3dCard extends LitElement {
-  static properties = { _config: { state: true }, _error: { state: true }, _state: { state: true }, _engineer: { state: true } };
+  static properties = { _showSchematic: { state: true }, _config: { state: true }, _error: { state: true }, _state: { state: true }, _engineer: { state: true } };
   private _state?: PlantState;
   private _engineer = readEngineer();
 
@@ -26,6 +26,7 @@ export class HeatPump3dCard extends LitElement {
   /** Bumped on every disconnect so a mount that resolves late knows it is stale. */
   private _gen = 0;
   private _error?: string;
+  private _showSchematic = false;
 
   static styles = css`
     :host { display: block; }
@@ -36,6 +37,17 @@ export class HeatPump3dCard extends LitElement {
     .period-cop h3, .period-cop p { margin: 0 0 6px; font-size: 0.875rem; }
     .period-cop details { padding: 4px 0; }
     .period-cop summary { cursor: pointer; }
+    .notice { margin-bottom: 12px; }
+    .notice p { margin: 0 0 8px; }
+    .view-actions { position: absolute; right: 16px; top: 56px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100% - 32px); }
+    .view-button { border: 1px solid var(--divider-color, #bbb); background: var(--card-background-color, #fff);
+      color: var(--primary-text-color, #222); border-radius: 6px; padding: 5px 8px; cursor: pointer; font: inherit; }
+    .view-button:focus-visible, summary:focus-visible { outline: 2px solid var(--primary-color, #1976d2); outline-offset: 3px; }
+    .equipment { padding: 12px 16px; background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--primary-text-color, #222); }
+    .status .equipment { padding: 12px 0 0; }
+    .equipment ul { list-style: none; padding: 0; margin: 8px 0 0; }
+    .equipment li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 6px; }
+    .equipment summary { cursor: pointer; }
     .status h2 { margin: 0 0 8px; font-size: 1rem; }
     .status p { margin: 0; color: var(--secondary-text-color, #555); }
     .readings { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0 0; }
@@ -55,11 +67,6 @@ export class HeatPump3dCard extends LitElement {
     .separator-diagram .tank { fill: var(--card-background-color, #fff); stroke: currentColor; }
     .emitters { padding-inline-start: 18px; margin: 6px 0 0; font-size: 0.85rem; }
     .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; }
-    /* top-right under the mode pill: always inside the visible part of the card, however it is cropped */
-    .engbtn { position: absolute; right: 20px; top: 58px; z-index: 3; font: 600 12px system-ui, sans-serif;
-      color: #aab4c8; background: rgba(16, 20, 32, 0.6); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 999px;
-      padding: 7px 14px; cursor: pointer; backdrop-filter: blur(10px); }
-    .engbtn.on { background: #e9eef8; color: #0a0e18; }
     .stage .chip { padding: 4px 9px; border-radius: 9px; background: rgba(12, 16, 26, 0.62); border: 1px solid rgba(255, 255, 255, 0.08);
       color: #f2f5fb; font: 600 12px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
     .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7f8aa3; font-weight: 500; }
@@ -68,7 +75,6 @@ export class HeatPump3dCard extends LitElement {
     .setup { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; max-width: 80%;
       padding: 10px 16px; border-radius: 12px; background: rgba(16, 20, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.12);
       color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }
-    .error { padding: 16px; color: #ffb39f; font: 14px/1.5 var(--paper-font-body1_-_font-family, system-ui, sans-serif); }
   `;
 
   setConfig(config: unknown): void {
@@ -126,13 +132,9 @@ export class HeatPump3dCard extends LitElement {
 
   /** Sections view: the hero wants the full width. */
   getGridOptions(): Record<string, unknown> {
-    if (this._config?.view !== 'status' && Object.keys(this._config?.efficiency.periods ?? {}).length) {
-      return { columns: 'full', rows: 'auto' };
-    }
     return this._config?.view === 'status'
       ? { columns: 6, rows: 'auto', min_columns: 3 }
-      : isSchematicTemplate(this._config?.template) ? { columns: 'full', rows: 'auto' }
-        : { columns: 'full', rows: 8, min_rows: 6 };
+      : { columns: 'full', rows: 'auto' };
   }
 
   connectedCallback(): void {
@@ -151,13 +153,15 @@ export class HeatPump3dCard extends LitElement {
   }
 
   private async _maybeMount(): Promise<void> {
-    if (this._engine || this._mounting || this._error || !this.isConnected || !this._config || this._config.view === 'status' || isSchematicTemplate(this._config.template)) return;
+    if (this._engine || this._mounting || this._error || this._showSchematic || !this.isConnected || !this._config || this._config.view === 'status' || isSchematicTemplate(this._config.template)) return;
     const host = this.renderRoot.querySelector<HTMLElement>('.stage');
     if (!host) return;
     this._mounting = true;
     const gen = this._gen;
     try {
-      const engine = await createEngine(host, this._config);
+      const engine = await createEngine(host, this._config, {
+        onContextLost: () => this._showFallback('WebGL context was lost.', gen),
+      });
       if (gen !== this._gen || !this.isConnected) {
         engine.dispose();
         return;
@@ -166,14 +170,22 @@ export class HeatPump3dCard extends LitElement {
       engine.onPick((role) => this._onPick(role));
       if (this._hass) engine.apply(deriveState(this._config, this._hass));
     } catch (e) {
-      if (gen === this._gen) {
-        this._error = (e as Error)?.message ?? String(e);
-        // transient failures (HA or Wi-Fi not up yet) recover by themselves
-        this._retry = setTimeout(() => { if (gen === this._gen) { this._error = undefined; this._maybeMount(); } }, 30000);
-      }
+      this._showFallback((e as Error)?.message ?? String(e), gen);
     } finally {
       if (gen === this._gen) this._mounting = false;
     }
+  }
+
+  private _showFallback(message: string, generation: number): void {
+    if (generation !== this._gen) return;
+    this._reset();
+    this._error = message;
+    this._retry = setTimeout(() => { this._error = undefined; }, 30000);
+  }
+
+  private _setSchematic(show: boolean): void {
+    this._reset();
+    this._showSchematic = show;
   }
 
   /** Tap a component → HA's more-info (history) popup for its main entity. */
@@ -186,6 +198,10 @@ export class HeatPump3dCard extends LitElement {
     };
     const z = zone ? this._config?.zones[Number(zone[1])] : undefined;
     const entityId = zone ? z?.control ?? z?.temperature : ROLE_ENTITY[role];
+    this._openEntity(entityId);
+  }
+
+  private _openEntity(entityId?: string): void {
     if (!entityId) return;
     this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true }));
   }
@@ -311,7 +327,38 @@ export class HeatPump3dCard extends LitElement {
     </section>`;
   }
 
-  private _statusView(schematic?: HeatPumpCardConfig) {
+  private _equipmentDetails() {
+    const cfg = this._config;
+    const s = this._state;
+    if (!cfg || !s) return nothing;
+    const e = cfg.entities;
+    const rows = [
+      { title: 'Supply water', entity: e.flow_temp, value: formatTemp(s.temps.flow) },
+      { title: 'Target supply', entity: e.flow_target, value: formatTemp(s.temps.target ?? null) },
+      { title: 'Return water', entity: e.return_temp, value: formatTemp(s.temps.ret) },
+      { title: 'Hot-water cylinder', entity: e.dhw_top, value: formatTemp(s.temps.dhwTop) },
+      { title: 'Primary circulation', entity: e.primary_flow_rate ?? e.primary_pump, value: s.reasons.primary },
+      { title: 'Distribution pump', entity: e.secondary_pump_running ?? e.secondary_pump_power, value: s.reasons.secondary },
+      { title: 'Unmixed circuit pump', entity: cfg.circuits.direct.pump, value: s.reasons.direct },
+      { title: 'Diverter valve', entity: e.diverter, value: s.reasons.diverter },
+      ...cfg.zones.map((zone, i) => ({
+        title: zone.name || 'Zone ' + (i + 1),
+        entity: zone.control ?? zone.temperature,
+        value: s.zones[i]?.label,
+      })),
+    ].filter(({ entity }) => !!entity);
+    if (!rows.length) return nothing;
+
+    return html`<details class="equipment">
+      <summary>Equipment details</summary>
+      <ul>${rows.map(({ title, entity, value }) => html`<li>
+        <button type="button" class="view-button" @click=${() => this._openEntity(entity)}>${title}</button>
+        <span>${value ?? 'No data'}</span>
+      </li>`)}</ul>
+    </details>`;
+  }
+
+  private _statusView(schematic?: HeatPumpCardConfig, bufferedFallback = false) {
     const s = this._state;
     const e = this._config?.entities;
     const rawMode = this._hass ? readText(this._hass, e?.duty) : null;
@@ -327,6 +374,11 @@ export class HeatPump3dCard extends LitElement {
 
     return html`<ha-card><section class="status">
       <h2>Heat pump status</h2>
+      ${bufferedFallback ? html`<div class="notice">
+        ${this._error ? html`<p role="status">3D unavailable. ${this._error}</p>` : nothing}
+        <button type="button" class="view-button" @click=${() => this._setSchematic(false)}>
+          ${this._error ? 'Retry 3D' : 'Show 3D'}</button>
+      </div>` : nothing}
       ${mode ? html`<p>${mode}</p>` : nothing}
       ${available.length ? html`<dl class="readings">
         ${available.map(([label, value, format]) => html`<div><dt>${label}</dt><dd>${format(value ?? null)}</dd></div>`)}
@@ -335,24 +387,30 @@ export class HeatPump3dCard extends LitElement {
         ? 'Waiting for a reading from the selected entities.'
         : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
       ${this._efficiencyView()}
-      ${schematic?.template === 'separated' ? this._separatedSchematic(schematic)
+      ${schematic && (schematic.template === 'separated' || bufferedFallback) ? this._separatedSchematic(schematic)
         : schematic ? this._directSchematic(schematic) : nothing}
+      ${this._equipmentDetails()}
     </section></ha-card>`;
   }
 
   render() {
     if (this._config?.view === 'status') return this._statusView();
     if (this._config && isSchematicTemplate(this._config.template)) return this._statusView(this._config);
+    if (this._config && (this._error || this._showSchematic)) return this._statusView(this._config, true);
     return html`<ha-card>
-      ${this._error ? html`<div class="error">Heat Pump 3D Card could not load: ${this._error}</div>` : nothing}
-      <div class="stage ${this._engineer ? 'eng' : ''}" ?hidden=${!!this._error}>
+      <div class="stage ${this._engineer ? 'eng' : ''}">
         <hp3d-hud .state=${this._state} ?engineer=${this._engineer}></hp3d-hud>
         ${this._config && !this._config.entities.power && !this._config.entities.flow_temp
           ? html`<div class="setup">Open the card editor and pick your heat pump's sensors to bring the plant room to life.</div>`
           : nothing}
-        <button class="engbtn ${this._engineer ? 'on' : ''}" @click=${() => this._toggleEngineer()}>Engineer view</button>
+        <div class="view-actions">
+          <button type="button" class="view-button" @click=${() => this._engine?.resetView()}>Reset view</button>
+          <button type="button" class="view-button" @click=${() => this._setSchematic(true)}>Show 2D</button>
+          <button type="button" class="view-button" aria-pressed=${this._engineer} @click=${() => this._toggleEngineer()}>Engineer view</button>
+        </div>
       </div>
       ${this._efficiencyView()}
+      ${this._equipmentDetails()}
     </ha-card>`;
   }
 }

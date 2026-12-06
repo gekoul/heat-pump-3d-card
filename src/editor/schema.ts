@@ -135,6 +135,7 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency
       ent('outdoor_temp', 'Outdoor temperature', ['sensor', 'weather']),
       ent('power', 'Electrical power (W or kW)', ['sensor']),
       ent('flow_temp', 'Flow temperature', ['sensor']),
+      ent('flow_target', 'Target supply temperature (optional)', ['sensor', 'number', 'input_number']),
       ent('return_temp', 'Return temperature', ['sensor']),
       ent('heat_output', 'Heat output (optional)', ['sensor']),
       ent('cop', 'COP sensor (optional)', ['sensor']),

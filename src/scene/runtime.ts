@@ -169,7 +169,16 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(...CAMERA.target);
   disposables.push(controls);
-  controls.enableDamping = true;
+  const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let reducedMotion = motionQuery?.matches ?? false;
+  controls.enableDamping = !reducedMotion;
+  const onMotionChange = (event: MediaQueryListEvent) => {
+    reducedMotion = event.matches;
+    controls.enableDamping = !reducedMotion;
+    dirty = true;
+  };
+  motionQuery?.addEventListener('change', onMotionChange);
+  disposables.push({ dispose: () => motionQuery?.removeEventListener('change', onMotionChange) });
   controls.enablePan = false;
   controls.minDistance = 6; controls.maxDistance = 20;
   controls.minPolarAngle = 0.45; controls.maxPolarAngle = 1.32;
@@ -679,26 +688,29 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (!onScreen || !tabVisible) return;
     const dt = Math.min(clock.getDelta(), 0.05);
     let anyFlow = false;
+    const moving = !reducedMotion;
     for (const k in pipes) {
       const p = pipes[k];
-      p.act += (p.target - p.act) * Math.min(1, dt * 2.5);
+      p.act = moving ? p.act + (p.target - p.act) * Math.min(1, dt * 2.5) : p.target;
       p.core.emissiveIntensity = 0.08 + 2.2 * p.act;
-      if (p.act > 0.02) { p.tex.offset.x -= p.dir * (dt * 0.7 / PULSE_SPACING) * p.act; anyFlow = true; }
+      if (moving && p.act > 0.02) { p.tex.offset.x -= p.dir * (dt * 0.7 / PULSE_SPACING) * p.act; anyFlow = true; }
       if (Math.abs(p.target - p.act) > 0.005) anyFlow = true;
     }
     for (const l of loops) {
       const goal = l.heating ? 1 : 0;
-      l.act += (goal - l.act) * Math.min(1, dt * 2);
+      l.act = moving ? l.act + (goal - l.act) * Math.min(1, dt * 2) : goal;
       l.mat.emissiveIntensity = 1.6 * l.act;
-      if (l.act > 0.02) { l.tex.offset.x -= (dt * 0.5 / PULSE_SPACING) * l.act; anyFlow = true; }
+      if (moving && l.act > 0.02) { l.tex.offset.x -= (dt * 0.5 / PULSE_SPACING) * l.act; anyFlow = true; }
       if (Math.abs(goal - l.act) > 0.005) anyFlow = true;
     }
     const s = state;
-    const fansSpinning = s ? fanCoils.tick(s.zones, dt) : false;
-    fanSpeed += ((s?.compressor ? 13 : 0) - fanSpeed) * Math.min(1, dt * (s?.compressor ? 1.2 : 0.5));
+    const fansSpinning = moving && s ? fanCoils.tick(s.zones, dt) : false;
+    fanSpeed = moving
+      ? fanSpeed + ((s?.compressor ? 13 : 0) - fanSpeed) * Math.min(1, dt * (s?.compressor ? 1.2 : 0.5))
+      : 0;
     for (const f of fans) f.rotation.z -= fanSpeed * dt;
-    if (impeller && s?.secondaryFlow) impeller.rotation.z -= dt * 9;
-    if (directImpeller && s?.directFlow) directImpeller.rotation.z -= dt * 9;
+    if (moving && impeller && s?.secondaryFlow) impeller.rotation.z -= dt * 9;
+    if (moving && directImpeller && s?.directFlow) directImpeller.rotation.z -= dt * 9;
     if (s) {
       paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, 0.55);
       paintWater(waterBuf, s.temps.bufTop, s.temps.bufBottom, 0.5);
@@ -776,15 +788,30 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   renderer.domElement.addEventListener('pointerdown', onDown);
   renderer.domElement.addEventListener('pointerup', onUp);
 
+  const onContextLost = () => opts.onContextLost?.();
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+
   return {
     apply,
     onPick(cb) { pickCb = cb; },
+    resetView() {
+      const damping = controls.enableDamping;
+      controls.enableDamping = false;
+      controls.update();
+      controls.target.set(...CAMERA.target);
+      offset.set(...CAMERA.pos).sub(controls.target).setLength(fitDist);
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+      controls.enableDamping = damping;
+      dirty = true;
+    },
     dispose() {
       if (!running) return;
       running = false;
       cancelAnimationFrame(raf);
       ro.disconnect(); io.disconnect();
       document.removeEventListener('visibilitychange', onVis);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
       // Only what this mount created: model geometry/materials are shared with the page-wide cache

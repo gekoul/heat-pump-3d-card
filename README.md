@@ -153,6 +153,12 @@ zones:
     control: climate.ground_floor
 ```
 
+## Everyday and installer views
+
+Select **Show 2D** on the buffered 3D card for a live schematic. Use **Show 3D** to return, or **Reset view** to reset the 3D camera after orbiting. The card switches to the live schematic if the 3D renderer fails. **Retry 3D** is available from the fallback. The 3D scene respects the browser's reduced-motion preference and uses static flow highlights in that mode.
+
+Open **Equipment details** to inspect mapped readings and open their native Home Assistant entity dialogs. Add a **Target supply temperature** sensor in the **Heat pump** tab to see the target alongside actual supply and return readings.
+
 ## COP and sensor setup
 
 See the [COP monitoring guide](docs/cop-monitoring.md) for what to map in Home Assistant and which meters support live or period COP.

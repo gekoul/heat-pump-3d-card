@@ -23,7 +23,7 @@ export const MAX_STATISTICS = 8;
 
 /** Every single-entity sensor role the card understands (the editor offers one picker per role). */
 export const ROLES = [
-  'outdoor_temp', 'flow_temp', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
+  'outdoor_temp', 'flow_temp', 'flow_target', 'return_temp', 'power', 'heat_output', 'cop', 'duty', 'diverter', 'primary_pump',
   'compressor_running', 'defrost', 'auxiliary_heat', 'secondary_pump_running',
   'primary_flow_rate', 'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
 ] as const;
@@ -204,7 +204,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     },
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
     inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
-    separator: SEPARATORS.includes(r.separator) ? r.separator : 'buffer',
+    separator: r.template === 'separated' && SEPARATORS.includes(r.separator) ? r.separator : 'buffer',
     efficiency: {
       scope: str(efficiency.scope)?.trim() || undefined,
       defrost: efficiency.defrost === 'included' || efficiency.defrost === 'excluded' ? efficiency.defrost : 'unknown',
