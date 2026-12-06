@@ -1,5 +1,7 @@
 name: Release dashboard card
 
+# Build and validate the HACS asset before publishing it.
+
 on:
   push:
     branches: [main]
