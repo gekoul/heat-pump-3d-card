@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
+import { EDITOR_TAG } from '../identity';
 import {
   CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS, SEPARATOR_LABELS,
   TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
@@ -391,4 +392,4 @@ export class HeatPump3dCardEditor extends LitElement {
   }
 }
 
-if (!customElements.get('heat-pump-3d-card-editor')) customElements.define('heat-pump-3d-card-editor', HeatPump3dCardEditor);
+if (!customElements.get(EDITOR_TAG)) customElements.define(EDITOR_TAG, HeatPump3dCardEditor);

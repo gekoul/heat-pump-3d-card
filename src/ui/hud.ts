@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from 'lit';
+import { HUD_TAG } from '../identity';
 import type { PlantState } from '../state/derive';
 import { formatCop, formatHeat, formatPower, formatTemp, MODE_LABEL } from './format';
 
@@ -61,4 +62,4 @@ export class Hp3dHud extends LitElement {
   }
 }
 
-if (!customElements.get('hp3d-hud')) customElements.define('hp3d-hud', Hp3dHud);
+if (!customElements.get(HUD_TAG)) customElements.define(HUD_TAG, Hp3dHud);

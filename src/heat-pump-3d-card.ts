@@ -1,4 +1,6 @@
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, css, nothing } from 'lit';
+import { html, unsafeStatic } from 'lit/static-html.js';
+import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HUD_TAG } from './identity';
 import type { HomeAssistant } from './types';
 import { COP_PERIOD_LABELS, isSchematicTemplate, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
@@ -9,7 +11,7 @@ import { SEPARATOR_PLUMBING } from './scene/separator-layout';
 import './ui/hud';
 import './editor/editor';
 
-const ENGINEER_KEY = 'hp3d.engineer';
+const hudTag = unsafeStatic(HUD_TAG);
 const readEngineer = (): boolean => {
   try { return localStorage.getItem(ENGINEER_KEY) === '1'; } catch { return false; }
 };
@@ -110,13 +112,13 @@ export class HeatPump3dCard extends LitElement {
 
   /** HA visual editor. */
   static getConfigElement(): HTMLElement {
-    return document.createElement('heat-pump-3d-card-editor');
+    return document.createElement(EDITOR_TAG);
   }
 
   /** What HA inserts when the card is added from the picker: valid, with nothing mapped yet. */
   static getStubConfig(): Record<string, unknown> {
     return {
-      type: 'custom:heat-pump-3d-card',
+      type: 'custom:' + CARD_TAG,
       view: 'status',
       template: 'buffered',
       unit: { kind: 'split' },
@@ -419,7 +421,7 @@ export class HeatPump3dCard extends LitElement {
     if (this._config && (this._error || this._showSchematic)) return this._statusView(this._config, true);
     return html`<ha-card>
       <div class="stage ${this._engineer ? 'eng' : ''}">
-        <hp3d-hud .state=${this._state} ?engineer=${this._engineer}></hp3d-hud>
+        <${hudTag} .state=${this._state} ?engineer=${this._engineer}></${hudTag}>
         ${this._config && !this._config.entities.power && !this._config.entities.flow_temp
           ? html`<div class="setup">Open the card editor and pick your heat pump's sensors to bring the plant room to life.</div>`
           : nothing}
@@ -435,18 +437,18 @@ export class HeatPump3dCard extends LitElement {
   }
 }
 
-if (!customElements.get('heat-pump-3d-card')) {
-  customElements.define('heat-pump-3d-card', HeatPump3dCard);
+if (!customElements.get(CARD_TAG)) {
+  customElements.define(CARD_TAG, HeatPump3dCard);
 }
 
 declare global {
   interface Window { customCards?: Array<{ type: string; name: string; description: string }>; }
 }
 window.customCards = window.customCards || [];
-if (!window.customCards.some((c) => c.type === 'heat-pump-3d-card')) {
+if (!window.customCards.some((c) => c.type === CARD_TAG)) {
   window.customCards.push({
-    type: 'heat-pump-3d-card',
-    name: 'Heat Pump 3D Card',
+    type: CARD_TAG,
+    name: CARD_NAME,
     description: 'Live 3D view of a heat-pump plant room',
   });
 }
