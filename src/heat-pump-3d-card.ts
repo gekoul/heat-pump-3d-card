@@ -7,6 +7,7 @@ import { deriveState, deriveState as _derive, type PlantState } from './state/de
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatStat, formatTemp, MODE_LABEL } from './ui/format';
 import { readText } from './state/read';
+import { fetchHistory, overviewEntities, overviewStyles, renderOverview } from './ui/overview';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
 import './ui/hud';
 import './editor/editor';
@@ -30,7 +31,38 @@ export class HeatPump3dCard extends LitElement {
   private _error?: string;
   private _showSchematic = false;
 
-  static styles = css`
+  private _history?: Awaited<ReturnType<typeof fetchHistory>>;
+  private _historyEnd = 0;
+  private _historyError = false;
+  private _historyRequest = 0;
+
+  private async _loadHistory(): Promise<void> {
+    if (!this._config?.overview || !this._hass) return;
+    const ids = overviewEntities(this._config).map(({ id }) => id);
+    if (!ids.length) return;
+    const request = ++this._historyRequest;
+    this._history = undefined;
+    this._historyError = false;
+    this._historyEnd = Date.now();
+    this.requestUpdate();
+    try {
+      const history = await fetchHistory(this._hass, ids, this._historyEnd);
+      if (request === this._historyRequest) this._history = history;
+    } catch {
+      if (request === this._historyRequest) this._historyError = true;
+    }
+    if (request === this._historyRequest && this.isConnected) this.requestUpdate();
+  }
+
+  private _overviewView() {
+    if (!this._config?.overview || !this._hass) return nothing;
+    return renderOverview(this._config, this._hass, this._history, this._historyEnd, this._historyError,
+      (event) => {
+        if ((event.currentTarget as HTMLDetailsElement).open && !this._history && !this._historyError) void this._loadHistory();
+      }, () => void this._loadHistory());
+  }
+
+  static styles = [overviewStyles, css`
     :host { display: block; }
     ha-card { overflow: hidden; background: #070a12; }
     .status { padding: 16px; background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--primary-text-color, #222); }
@@ -77,10 +109,14 @@ export class HeatPump3dCard extends LitElement {
     .setup { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; max-width: 80%;
       padding: 10px 16px; border-radius: 12px; background: rgba(16, 20, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.12);
       color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }
-  `;
+  `];
 
   setConfig(config: unknown): void {
     this._config = validateConfig(config);
+    this._historyRequest++;
+    this._history = undefined;
+    this._historyError = false;
+    if (this.renderRoot?.querySelector('.overview details[open]')) void this._loadHistory();
     // A new config means a new scene — also when the previous one is still loading (HA's YAML editor calls
     // setConfig on every keystroke). Bumping the generation makes a late-arriving old engine dispose itself.
     this._reset();
@@ -120,6 +156,7 @@ export class HeatPump3dCard extends LitElement {
     return {
       type: 'custom:' + CARD_TAG,
       view: 'status',
+      overview: true,
       template: 'buffered',
       unit: { kind: 'split' },
       dhw: { litres: 300, immersion: false },
@@ -142,11 +179,15 @@ export class HeatPump3dCard extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this._error = undefined;     // a tablet waking up / a view switch gets a fresh attempt
-    this.updateComplete.then(() => this._maybeMount());
+    this.updateComplete.then(() => {
+      this._maybeMount();
+      if (this.renderRoot.querySelector('.overview details[open]')) void this._loadHistory();
+    });
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._historyRequest++;
     this._reset();
   }
 
@@ -412,6 +453,7 @@ export class HeatPump3dCard extends LitElement {
       ${schematic && (schematic.template === 'separated' || bufferedFallback) ? this._separatedSchematic(schematic)
         : schematic ? this._directSchematic(schematic) : nothing}
       ${this._equipmentDetails()}
+      ${this._overviewView()}
     </section></ha-card>`;
   }
 
@@ -433,6 +475,7 @@ export class HeatPump3dCard extends LitElement {
       </div>
       ${this._efficiencyView()}
       ${this._equipmentDetails()}
+      ${this._overviewView()}
     </ha-card>`;
   }
 }

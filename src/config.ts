@@ -53,6 +53,7 @@ export interface HeatPumpCardConfig {
   type?: string;
   template: TemplateId;
   view: 'status' | 'plant';
+  overview?: boolean;
   preset: string;
   unit: { kind: 'split' | 'monobloc' };
   dhw: { litres: number; immersion: boolean; enabled: boolean };
@@ -200,6 +201,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     type: r.type,
     template: r.template,
     view: r.view === 'status' ? 'status' : 'plant',
+    overview: r.overview === true,
     preset: typeof r.preset === 'string' ? r.preset : 'generic',
     unit: { kind: obj(r.unit).kind === 'monobloc' ? 'monobloc' : 'split' },
     dhw: {

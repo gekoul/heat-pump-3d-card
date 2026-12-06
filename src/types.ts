@@ -2,11 +2,13 @@
 export interface HassEntity {
   entity_id: string;
   state: string;
+  last_reported?: string;
   attributes: Record<string, unknown> & { unit_of_measurement?: string; friendly_name?: string };
 }
 
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
+  callWS?<T>(message: Record<string, unknown>): Promise<T>;
   entities?: Record<string, { device_id?: string | null; translation_key?: string | null }>;
   config?: { unit_system?: { temperature?: string } };
 }
