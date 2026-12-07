@@ -378,6 +378,23 @@ describe('installer efficiency', () => {
   });
   const meters = () => hass([['sensor.heat_today', '36000', 'Wh'], ['sensor.electricity_today', '12', 'kWh']]);
 
+  it('estimates period cost without a heat meter and prioritizes mapped cost sensors', () => {
+    const config = validateConfig({ view: 'status', efficiency: {
+      flat_rate: { price: 0.25, currency: 'eur' },
+      periods: {
+        day: { electricity: 'sensor.electricity_today' },
+        month: { electricity: 'sensor.electricity_today', cost: 'sensor.cost' },
+      },
+    } });
+    const h = hass([['sensor.electricity_today', '12000', 'Wh'], ['sensor.cost', '8.25', 'EUR']]);
+    expect(deriveState(config, h).efficiency?.periods).toMatchObject([
+      { period: 'day', cop: null, electricityKwh: 12, cost: { value: 3, currency: 'EUR', estimated: true } },
+      { period: 'month', cost: { value: 8.25, currency: 'EUR', estimated: false } },
+    ]);
+    h.states['sensor.cost'].state = 'unavailable';
+    expect(deriveState(config, h).efficiency?.periods[1].cost).toMatchObject({ value: null, estimated: false });
+  });
+
   it('uses the ratio of matching period totals and reports incomplete pairs', () => {
     const { efficiency } = deriveState(meterConfig, meters());
     expect(efficiency).toMatchObject({

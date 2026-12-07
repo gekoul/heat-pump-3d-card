@@ -121,6 +121,11 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency
       ent('primary_flow_rate', 'Measured primary flow rate (optional)', ['sensor']),
       bool('water', 'Calculate thermal power with the water formula', ['efficiency', 'water']),
     ] },
+    { title: 'Flat electricity rate (optional)', fields: [
+      num('flat_rate_price', 'Price per kWh', ['efficiency', 'flat_rate', 'price'], 0, 1000000, 0.0000001),
+      { field: { name: 'flat_rate_currency', label: 'Currency code (e.g. EUR)', selector: { text: {} } },
+        path: ['efficiency', 'flat_rate', 'currency'] },
+    ] },
     ...COP_PERIODS.map((period) => ({
       title: COP_PERIOD_LABELS[period],
       fields: [
@@ -128,6 +133,8 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency
           path: ['efficiency', 'periods', period, 'heat'] },
         { field: { name: 'electricity', label: 'Electrical energy counter', selector: { entity: { domain: ['sensor'], device_class: ['energy'] } } },
           path: ['efficiency', 'periods', period, 'electricity'] },
+        { field: { name: 'cost', label: 'Electricity cost for this period (optional)', selector: { entity: { domain: ['sensor'] } } },
+          path: ['efficiency', 'periods', period, 'cost'] },
       ],
     })),
   ],

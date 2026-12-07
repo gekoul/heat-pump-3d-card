@@ -34,6 +34,7 @@ export const EXTRA_ENTITY_HELP: Record<string, string> = {
   'circuits.direct.flow_temp': 'The water temperature going out to the unmixed branch. Use that branch’s supply probe if it is separate from the heat-pump supply probe.',
   heat: 'Thermal energy delivered over the selected period, in Wh or kWh. Choose a heat meter or Home Assistant helper covering the same period and equipment as the electricity counter.',
   electricity: 'Electricity used over the selected period, in Wh or kWh. Choose a counter with the same rollover and equipment scope as the thermal energy counter.',
+  cost: 'Electricity cost for the selected period from an existing Home Assistant sensor. Use a currency code such as EUR as its unit. Leave this empty to use an optional flat-rate estimate instead.',
   zone_control: 'The thermostat, valve, switch, or fan that tells the card whether this zone is calling. This signal alone cannot tell whether water is circulating.',
   zone_valve: 'An on/off indication of whether the fan-coil water valve is open. Leave this blank only if the coil does not have a separate water valve to map.',
   zone_temperature: 'The actual temperature in this room or zone. Choose a room temperature sensor or a thermostat that reports its current reading.',

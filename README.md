@@ -191,6 +191,26 @@ Select **?** next to an entity field for an explanation of what it measures and 
 
 See the [COP monitoring guide](docs/cop-monitoring.md) for what to map in Home Assistant and which meters support live or period COP.
 
+### Energy and cost
+
+Select an electricity counter for a period in the **Efficiency** editor tab. The **Energy & Cost** section can show electricity usage with that one entity. Add a matching thermal counter to show heat delivered and COP.
+
+For cost, map an existing period cost sensor with a currency code such as `EUR` as its unit. Alternatively, enter a flat price per kWh and currency code. The card multiplies that price by the period's electricity usage and labels the result **Estimated cost**. A configured cost sensor takes precedence for its period, including when that sensor is unavailable. Use a cost sensor for variable tariffs or grid-only allocation. The flat-rate calculation applies the same price to all recorded electricity.
+
+```yaml
+efficiency:
+  flat_rate:
+    price: 0.274
+    currency: EUR
+  periods:
+    day:
+      electricity: sensor.heat_pump_electricity_today
+    month:
+      electricity: sensor.heat_pump_electricity_this_month
+      heat: sensor.heat_pump_heat_this_month
+      cost: sensor.heat_pump_cost_this_month
+```
+
 ## License
 
 MIT. The 3D models are original. See [ASSETS.md](ASSETS.md) for asset provenance.

@@ -1,12 +1,13 @@
 import { COP_PERIODS, type CopPeriod, type HeatPumpCardConfig } from '../config';
 import type { HomeAssistant } from '../types';
-import { readNumber } from './read';
+import { readNumber, readStat } from './read';
 
 export interface PeriodCop {
   period: CopPeriod;
   cop: number | null;
   heatKwh: number | null;
   electricityKwh: number | null;
+  cost?: { value: number | null; currency: string; estimated: boolean };
   detail: string;
 }
 
@@ -18,6 +19,18 @@ export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeA
     const electricityKwh = readNumber(hass, pair.electricity, 'energy_kwh');
     const heat = pair.heat ? hass.states[pair.heat] : undefined;
     const electricity = pair.electricity ? hass.states[pair.electricity] : undefined;
+    const costSensor = pair.cost ? readStat(hass, pair.cost) : undefined;
+    const costEntity = pair.cost ? hass.states[pair.cost] : undefined;
+    const sensorCurrency = costSensor?.unit.toUpperCase() ?? '';
+    const rate = cfg.flat_rate;
+    const estimatedCost = rate && electricityKwh !== null && electricityKwh >= 0
+      && electricity?.attributes.status !== 'paused' ? rate.price * electricityKwh : NaN;
+    const cost = costSensor
+      ? { value: /^[A-Z]{3}$/.test(sensorCurrency) && costEntity?.attributes.status !== 'paused'
+        ? costSensor.value : null, currency: sensorCurrency, estimated: false }
+      : rate && pair.electricity
+        ? { value: Number.isFinite(estimatedCost) ? estimatedCost : null, currency: rate.currency, estimated: true }
+        : undefined;
     const heatReset = Date.parse(String(heat?.attributes.last_reset ?? ''));
     const electricityReset = Date.parse(String(electricity?.attributes.last_reset ?? ''));
     const verifiedReset = Number.isFinite(heatReset) && Number.isFinite(electricityReset);
@@ -36,6 +49,6 @@ export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeA
       if (Number.isFinite(ratio)) cop = ratio;
       detail = cop === null ? 'Ratio out of range' : verifiedReset ? 'Matching meter reset times' : 'Period timing supplied by configuration';
     }
-    return [{ period, cop, heatKwh, electricityKwh, detail }];
+    return [{ period, cop, heatKwh, electricityKwh, detail, ...(cost ? { cost } : {}) }];
   });
 }

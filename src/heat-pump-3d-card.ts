@@ -71,6 +71,7 @@ export class HeatPump3dCard extends LitElement {
     .period-cop h3, .period-cop p { margin: 0 0 6px; font-size: 0.875rem; }
     .period-cop details { padding: 4px 0; }
     .period-cop summary { cursor: pointer; }
+    .period-summary { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; }
     .notice { margin-bottom: 12px; }
     .notice p { margin: 0 0 8px; }
     .view-actions { position: absolute; right: 16px; top: 56px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100% - 32px); }
@@ -367,13 +368,22 @@ export class HeatPump3dCard extends LitElement {
     const defrost = efficiency.defrost === 'included' ? 'Defrost losses included'
       : efficiency.defrost === 'excluded' ? 'Defrost losses excluded' : 'Defrost coverage unknown';
 
-    return html`<section class="period-cop" aria-label="Period efficiency">
-      <h3>Period efficiency</h3>
+    return html`<section class="period-cop" aria-label="Energy and cost">
+      <h3>Energy &amp; Cost</h3>
       <p>${efficiency.scope ?? 'Meter scope unspecified'} · ${defrost}</p>
       ${efficiency.periods.map((reading) => html`<details>
-        <summary>${COP_PERIOD_LABELS[reading.period]} · ${reading.cop === null ? 'COP unavailable' : 'COP ' + formatCop(reading.cop)}</summary>
-        <p>Heat ${reading.heatKwh === null ? '—' : formatStat(reading.heatKwh, 'kWh')}
-          · Electricity ${reading.electricityKwh === null ? '—' : formatStat(reading.electricityKwh, 'kWh')}</p>
+        <summary><span class="period-summary">
+          <strong>${COP_PERIOD_LABELS[reading.period]}</strong>
+          ${this._config?.efficiency.periods[reading.period]?.electricity ? html`<span>Electricity
+            ${reading.electricityKwh === null ? 'unavailable' : formatStat(reading.electricityKwh, 'kWh')}</span>` : nothing}
+          ${this._config?.efficiency.periods[reading.period]?.heat ? html`<span>Heat
+            ${reading.heatKwh === null ? 'unavailable' : formatStat(reading.heatKwh, 'kWh')}</span>` : nothing}
+          <span>${reading.cop === null ? 'COP unavailable' : 'COP ' + formatCop(reading.cop)}</span>
+          ${reading.cost ? html`<span>${reading.cost.estimated ? 'Estimated cost' : 'Cost'}
+            ${reading.cost.value === null ? 'unavailable' : new Intl.NumberFormat(undefined, {
+              style: 'currency', currency: reading.cost.currency,
+            }).format(reading.cost.value)}</span>` : nothing}
+        </span></summary>
         <p>${reading.detail}</p>
       </details>`)}
     </section>`;
