@@ -1,3 +1,7 @@
+[![Latest release](https://img.shields.io/github/v/release/gekoul/heat-pump-3d-card?label=release&color=00bcd4)](https://github.com/gekoul/heat-pump-3d-card/releases/latest)
+[![Install via HACS](https://img.shields.io/badge/HACS-custom_repository-blue)](https://github.com/gekoul/heat-pump-3d-card#install-through-hacs-or-home-assistant-marketplace)
+[![License](https://img.shields.io/github/license/gekoul/heat-pump-3d-card?color=green)](https://github.com/gekoul/heat-pump-3d-card/blob/main/LICENSE)
+
 # Heat Pump 3D Card
 
 A Home Assistant dashboard card that shows a heat-pump installation as an interactive 3D cutaway. The buffered split-system layout shows the outdoor and indoor units, hot-water cylinder, buffer tank, valves, pumps and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation.
