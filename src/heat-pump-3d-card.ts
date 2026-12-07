@@ -7,7 +7,7 @@ import { deriveState, deriveState as _derive, type PlantState } from './state/de
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatStat, formatTemp, MODE_LABEL } from './ui/format';
 import { readText } from './state/read';
-import { fetchHistory, overviewEntities, overviewStyles, renderOverview } from './ui/overview';
+import { fetchHistory, historyEntityIds, overviewStyles, renderOverview } from './ui/overview';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
 import './ui/hud';
 import './editor/editor';
@@ -38,7 +38,7 @@ export class HeatPump3dCard extends LitElement {
 
   private async _loadHistory(): Promise<void> {
     if (!this._config?.overview || !this._hass) return;
-    const ids = overviewEntities(this._config).map(({ id }) => id);
+    const ids = historyEntityIds(this._config);
     if (!ids.length) return;
     const request = ++this._historyRequest;
     this._history = undefined;

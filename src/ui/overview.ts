@@ -9,6 +9,11 @@ interface HistoryRow {
   lc?: number;
 }
 type HistoryResponse = Record<string, HistoryRow[]>;
+const runtimeSignals = [
+  ['compressor_running', 'Compressor'],
+  ['defrost', 'Defrost'],
+  ['auxiliary_heat', 'Backup heat'],
+] as const;
 export const HISTORY_WINDOW = 24 * 60 * 60 * 1000;
 
 export function overviewEntities(config: HeatPumpCardConfig) {
@@ -36,12 +41,49 @@ export function fetchHistory(hass: HomeAssistant, ids: string[], end: number) {
   });
 }
 
+export function historyEntityIds(config: HeatPumpCardConfig) {
+  return [
+    ...overviewEntities(config).map(({ id }) => id),
+    ...runtimeSignals.flatMap(([role]) => {
+      const id = config.entities[role];
+      return id ? [id] : [];
+    }),
+  ];
+}
+
 function displayState(value: string | undefined) {
   return value && value !== 'unknown' && value !== 'unavailable' ? value : null;
 }
 
 function insideTime(row: HistoryRow, start: number, end: number) {
   return Math.min(end, Math.max(start, (row.lc ?? row.lu) * 1000));
+}
+
+export function summarizeRuntime(rows: HistoryRow[], start: number, end: number) {
+  let running = 0;
+  let unknown = 0;
+  let cursor = start;
+  let active: boolean | undefined;
+  const starts: number[] = [];
+  for (const row of rows) {
+    const time = insideTime(row, start, end);
+    if (!Number.isFinite(time) || time < cursor) continue;
+    if (active === true) running += time - cursor;
+    if (active === undefined) unknown += time - cursor;
+    const state = row.s.trim().toLowerCase();
+    const next = ['on', 'true', '1'].includes(state) ? true : ['off', 'false', '0'].includes(state) ? false : undefined;
+    if (active === false && next === true && time < end) starts.push(time);
+    active = next;
+    cursor = time;
+  }
+  if (active === true) running += end - cursor;
+  if (active === undefined) unknown += end - cursor;
+  return { running, unknown, starts };
+}
+
+function duration(ms: number) {
+  const minutes = Math.floor(ms / 60_000);
+  return minutes ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : ms ? '<1 min' : '0 min';
 }
 
 function numericChart(rows: HistoryRow[], start: number, end: number, unit: string) {
@@ -101,9 +143,13 @@ export function renderOverview(
   end: number, error: boolean, onToggle: (event: Event) => void, refresh: () => void,
 ) {
   const readings = overviewEntities(config);
+  const signals = runtimeSignals.flatMap(([role, label]) => {
+    const id = config.entities[role];
+    return id ? [{ id, label }] : [];
+  });
   const todayId = config.efficiency?.periods?.day?.electricity;
   const today = readNumber(hass, todayId, 'energy_kwh');
-  if (!readings.length && !todayId) return nothing;
+  if (!readings.length && !todayId && !signals.length) return nothing;
   const start = end - HISTORY_WINDOW;
   const now = Date.now();
   return html`<section class="overview" aria-label="Heat pump overview">
@@ -121,11 +167,25 @@ export function renderOverview(
       ${todayId ? html`<div><dt>Electricity today</dt><dd>${today === null || today < 0
         ? 'Unavailable' : `${today.toLocaleString(undefined, { maximumFractionDigits: 2 })} kWh`}</dd></div>` : nothing}
     </dl>
-    ${readings.length ? html`<details @toggle=${onToggle}>
+    ${readings.length || signals.length ? html`<details @toggle=${onToggle}>
       <summary>Last 24 hours</summary>
       <p role="status">${error ? 'Home Assistant history could not be loaded.' : !history ? 'Loading history…'
         : `${new Date(start).toLocaleString()} – ${new Date(end).toLocaleString()}`}</p>
       ${history || error ? html`<button class="view-button" type="button" @click=${refresh}>Refresh history</button>` : nothing}
+      ${history && signals.length ? html`<section class="history-series">
+        <h4>Runtime diagnostics</h4>
+        ${signals.map(({ id, label }) => {
+          const result = summarizeRuntime(history[id] ?? [], start, end);
+          if (result.unknown === HISTORY_WINDOW) return html`<p>${label}: no recorded on/off data.</p>`;
+          return html`<details>
+            <summary>${label}: ${duration(result.running)} active · ${result.starts.length} confirmed starts
+              ${result.unknown ? ` · ${duration(result.unknown)} unknown` : ''}</summary>
+            ${result.starts.length ? html`<ol class="history-events">${result.starts.map((time) => html`
+              <li><time datetime=${new Date(time).toISOString()}>${new Date(time).toLocaleString()}</time></li>`)}</ol>`
+              : html`<p>No off-to-on transitions were recorded.</p>`}
+          </details>`;
+        })}
+      </section>` : nothing}
       ${history ? readings.map(({ label, id, numeric }) => html`<section class="history-series">
         <h4>${label}</h4>
         ${!history[id]?.length ? html`<p>No history recorded for this entity.</p>`

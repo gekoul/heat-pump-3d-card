@@ -1,7 +1,3 @@
-[![Latest release](https://img.shields.io/github/v/release/gekoul/heat-pump-3d-card?label=release&color=00bcd4)](https://github.com/gekoul/heat-pump-3d-card/releases/latest)
-[![Install via HACS](https://img.shields.io/badge/HACS-custom_repository-blue)](https://github.com/gekoul/heat-pump-3d-card#install-through-hacs-or-home-assistant-marketplace)
-[![License](https://img.shields.io/github/license/gekoul/heat-pump-3d-card?color=green)](https://github.com/gekoul/heat-pump-3d-card/blob/main/LICENSE)
-
 # Heat Pump 3D Card
 
 A Home Assistant dashboard card that shows a heat-pump installation as an interactive 3D cutaway. The buffered split-system layout shows the outdoor and indoor units, hot-water cylinder, buffer tank, valves, pumps and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation.
@@ -182,6 +178,8 @@ New cards include **Overview**. On an existing card, enable **Show Overview and 
 Open **Last 24 hours** to load recorded sensor readings and operating-mode changes from Home Assistant. The charts share a time range and each numeric chart has its own scale. Select **Refresh history** to fetch a new 24-hour window. Entities excluded from Recorder may have no history. Recorded unavailable readings appear as gaps. An old **Last reported** timestamp shows when Home Assistant last received a reading. Some integrations report only when the value changes.
 
 [Home Assistant History](https://www.home-assistant.io/integrations/history/)
+
+With Overview enabled, **Runtime diagnostics** appears under **Last 24 hours** when you map any of the **Compressor running**, **Defrost active**, or **Auxiliary heat active** signals. Use entities that explicitly report on/off (also accepted as true/false or 1/0). Expand a signal for the timestamps of recorded off-to-on transitions. A signal already on at the start of the window contributes to active time without adding a start. Missing and unavailable intervals are shown as unknown. Recorder exclusions or unreported outages can limit what the card knows.
 
 ## Editor field help
 

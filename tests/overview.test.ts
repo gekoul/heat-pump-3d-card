@@ -2,7 +2,21 @@ import { render } from 'lit';
 import { expect, it, vi } from 'vitest';
 import { validateConfig } from '../src/config';
 import type { HomeAssistant } from '../src/types';
-import { fetchHistory, HISTORY_WINDOW, renderOverview } from '../src/ui/overview';
+import { fetchHistory, HISTORY_WINDOW, renderOverview, summarizeRuntime } from '../src/ui/overview';
+
+it('counts only observed off-to-on transitions and excludes gaps from runtime', () => {
+  const rows = [
+    { s: 'on', lu: 0 },
+    { s: 'unavailable', lu: 10 },
+    { s: 'on', lu: 20 },
+    { s: 'off', lu: 30 },
+    { s: 'on', lu: 40 },
+  ];
+  expect(summarizeRuntime(rows, 0, 50_000)).toEqual({
+    running: 30_000, unknown: 10_000, starts: [40_000],
+  });
+  expect(summarizeRuntime([], 0, 50_000)).toEqual({ running: 0, unknown: 50_000, starts: [] });
+});
 
 it('requests only mapped entities and breaks a numeric trace across unavailable states', async () => {
   const end = Date.parse('2026-01-02T00:00:00Z');
