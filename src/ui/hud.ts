@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { HUD_TAG } from '../identity';
 import type { PlantState } from '../state/derive';
-import { formatCop, formatHeat, formatPower, formatTemp, MODE_LABEL } from './format';
+import { formatCop, formatHeat, heatKpi, formatPower, formatTemp, MODE_LABEL } from './format';
 
 /** Overlay: three headline numbers, the mode pill and (optionally) the engineer panel. */
 export class Hp3dHud extends LitElement {
@@ -35,11 +35,10 @@ export class Hp3dHud extends LitElement {
   render() {
     const s = this.state;
     if (!s) return nothing;
-    const thermalLabel = s.mode === 'cooling' ? 'Cooling transfer' : s.mode === 'defrost' ? 'Defrost heat transfer'
-      : s.kpi.heatKw !== null && s.kpi.heatKw < 0 ? 'Heat removed' : 'Heat delivered';
+    const heat = heatKpi(s.mode, s.kpi.heatKw);
     return html`
       <div class="top">
-        <div class="heat"><div class="n">${formatHeat(s.kpi.heatKw)}${s.kpi.heatKw === null ? nothing : html`<small>kW</small>`}</div><div class="l">${s.kpi.heatEstimated ? 'Estimated ' : ''}${thermalLabel}</div></div>
+        <div class="heat"><div class="n">${formatHeat(heat.kw)}${heat.kw === null ? nothing : html`<small>kW</small>`}</div><div class="l">${s.kpi.heatEstimated ? 'Estimated ' : ''}${heat.label}</div></div>
         <div><div class="n">${formatCop(s.kpi.cop)}</div><div class="l">${s.kpi.cop !== null && s.kpi.copReported ? 'Reported COP' : 'Heating COP'}</div></div>
         <div><div class="n">${formatPower(s.kpi.powerKw)}</div><div class="l">Electricity in</div></div>
       </div>
