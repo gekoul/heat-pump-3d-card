@@ -7,7 +7,7 @@ vi.mock('../src/scene/engine', () => ({
 
 import '../src/heat-pump-3d-card';
 import '../src/ui/hud';
-import { formatTemp, formatPower, formatCop, formatStat } from '../src/ui/format';
+import { formatTemp, formatPower, formatCop, formatStat, heatKpi } from '../src/ui/format';
 import type { PlantState } from '../src/state/derive';
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -125,5 +125,18 @@ describe('ui', () => {
     expect(formatStat(null, 'kWh')).toBe('no data');
     expect(formatStat(23, '')).toBe('23');          // counts stay whole
     expect(formatStat(null, '', 'Heating')).toBe('Heating');
+  });
+});
+
+describe('heat headline', () => {
+  it('heat_output_label_never_negative_outside_cooling_and_defrost', () => {
+    expect(heatKpi('heating', 4.2)).toEqual({ kw: 4.2, label: 'Heat output' });
+    expect(heatKpi('heating', -1.3)).toEqual({ kw: 0, label: 'Heat output' });
+    expect(heatKpi('dhw', -0.4)).toEqual({ kw: 0, label: 'Heat output' });
+    expect(heatKpi('idle', null)).toEqual({ kw: null, label: 'Heat output' });
+  });
+  it('cooling_output_is_positive_and_defrost_keeps_raw_value', () => {
+    expect(heatKpi('cooling', -3.1)).toEqual({ kw: 3.1, label: 'Cooling output' });
+    expect(heatKpi('defrost', -2)).toEqual({ kw: -2, label: 'Defrost heat transfer' });
   });
 });

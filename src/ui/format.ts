@@ -7,7 +7,16 @@ export const formatPower = (kw: number | null): string =>
 
 export const formatHeat = (kw: number | null): string => (kw === null ? '—' : kw.toFixed(1));
 
-export const formatCop = (c: number | null): string => (c === null ? '—' : c.toFixed(2));
+/** Headline heat figure. Cooling shows its output as a positive number. Defrost keeps the raw transfer. Any other mode
+ *  shows "Heat output" and never goes below 0: a negative reading there is a sensor or buffer artefact, so the raw value
+ *  stays visible in the engineer view only. */
+export function heatKpi(mode: string, kw: number | null): { kw: number | null; label: string } {
+  if (mode === 'cooling') return { kw: kw === null ? null : Math.abs(kw), label: 'Cooling output' };
+  if (mode === 'defrost') return { kw, label: 'Defrost heat transfer' };
+  return { kw: kw === null ? null : Math.max(0, kw), label: 'Heat output' };
+}
+
+export const formatCop =(c: number | null): string => (c === null ? '—' : c.toFixed(2));
 
 /** Statistics tile value: sensible decimals for the magnitude; text states pass through; missing → "no data". */
 export function formatStat(value: number | null, unit: string, text: string | null = null): string {
