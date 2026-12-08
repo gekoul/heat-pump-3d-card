@@ -5,15 +5,20 @@ A Home Assistant dashboard card that shows a heat-pump installation as an intera
 <img width="1790" height="738" alt="image" src="https://github.com/user-attachments/assets/2758efd1-7fce-412a-88de-f5c8be6b36b9" />
 
 
-## Install through Home Assistant Marketplace  (former HACS)
+## Install through Home Assistant Marketplace or HACS
 
-[![Open Heat Pump 3D Card in Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=gekoul&repository=heat-pump-3d-card&category=plugin)
+<!-- HACS-IGNORE-START -->
+[![Add custom repository](https://img.shields.io/badge/Add%20custom%20repository-Home%20Assistant-03A9F4?logo=homeassistant)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gekoul&repository=heat-pump-3d-card&category=plugin)
+[![Install card](https://img.shields.io/badge/Install%20card-Home%20Assistant-238636?logo=homeassistant)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gekoul&repository=heat-pump-3d-card&category=plugin)
 
-1. Open the link for your store and select **Open link**. Confirm adding the custom repository if prompted.
-2. Select **Download** in HACS or **Install** in Marketplace and confirm. The store downloads and registers the dashboard resource.
-3. Reload the dashboard in your browser. Edit the dashboard, select **Add card → Heat Pump 3D Card**, and map your sensors in the editor. You can also use the example YAML below.
+1. Select **Add custom repository**, open the link in your Home Assistant instance, and confirm the addition if prompted. If you already added the repository, start with **Install card**.
+2. On the repository page, select **Install** in Marketplace or **Download** in HACS and confirm. The store registers the dashboard resource.
+3. Reload the dashboard in your browser. Edit the dashboard, select **Add card → Heat Pump 3D Card**, and map your sensors.
 
-You can also add the repository from your store's **Custom repositories** menu. Use `https://github.com/gekoul/heat-pump-3d-card` as the repository URL and **Dashboard** as the category. Then open **Heat Pump 3D Card** in the store to install it.
+You can also add `https://github.com/gekoul/heat-pump-3d-card` through **Add from link** in Marketplace or **Custom repositories** in HACS. Select **Dashboard** if asked for the category.
+<!-- HACS-IGNORE-END -->
+
+[Read the setup and COP monitoring guide](./docs/cop-monitoring.md) for sensor mapping, energy counters, and troubleshooting.
 
 ## Example card configuration
 
