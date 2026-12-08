@@ -46,3 +46,32 @@ it('requests only mapped entities and breaks a numeric trace across unavailable 
   render(renderOverview(config, hass, data, end, false, vi.fn(), vi.fn()), host);
   expect(host.querySelector('path')?.getAttribute('d')).toMatch(/H120\.00M240\.00/);
 });
+
+it('shows the room sensor beside its climate target and counts known hot-water transitions', () => {
+  const end = HISTORY_WINDOW;
+  const config = validateConfig({
+    type: 'custom:heat-pump-3d-card',
+    view: 'status',
+    entities: { duty: 'sensor.mode', flow_target: 'sensor.supply_target' },
+    zones: [{ name: 'Living room', type: 'radiator', control: 'climate.room', temperature: 'sensor.room' }],
+  });
+  const hass: HomeAssistant = {
+    states: {
+      'climate.room': { entity_id: 'climate.room', state: 'heat', attributes: { current_temperature: 19, temperature: 22 } },
+      'sensor.room': { entity_id: 'sensor.room', state: '20', attributes: { unit_of_measurement: '°C' } },
+    },
+  };
+  const host = document.createElement('div');
+  render(renderOverview(config, hass, {
+    'sensor.mode': [
+      { s: 'DHW', lu: 0 },
+      { s: 'unknown', lu: 10 },
+      { s: 'DHW', lu: 20 },
+      { s: 'Heating', lu: 30 },
+      { s: 'DHW', lu: 40 },
+    ],
+  }, end, false, vi.fn(), vi.fn()), host);
+  expect(host.querySelector('[aria-label="Room comfort"]')?.textContent).toContain('20.0 °C · Target 22.0 °C');
+  expect(host.querySelector('time[datetime]')?.getAttribute('datetime')).toBe('1970-01-01T00:00:40.000Z');
+  expect(host.querySelectorAll('time[datetime]')).toHaveLength(1);
+});
