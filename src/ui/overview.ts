@@ -2,6 +2,8 @@ import { css, html, nothing, svg } from 'lit';
 import type { HeatPumpCardConfig } from '../config';
 import type { HomeAssistant } from '../types';
 import { readNumber } from '../state/read';
+import { readControl } from '../state/control';
+import { formatTemp } from './format';
 
 interface HistoryRow {
   s: string;
@@ -21,10 +23,12 @@ export function overviewEntities(config: HeatPumpCardConfig) {
   return [
     { label: 'Operating mode', id: e.duty, numeric: false },
     { label: 'Supply water', id: e.flow_temp, numeric: true },
+    { label: 'Target supply water', id: e.flow_target, numeric: true },
     { label: 'Return water', id: e.return_temp, numeric: true },
     { label: 'Outdoor temperature', id: e.outdoor_temp, numeric: true },
     { label: 'Electrical input', id: e.power, numeric: true },
     { label: 'Hot water', id: e.dhw_top, numeric: true },
+    { label: 'Cylinder bottom', id: e.dhw_bottom, numeric: true },
   ].flatMap(({ id, ...reading }) => id ? [{ ...reading, id }] : []);
 }
 
@@ -147,9 +151,22 @@ export function renderOverview(
     const id = config.entities[role];
     return id ? [{ id, label }] : [];
   });
+  const zones = config.zones.flatMap((zone) => {
+    const climate = zone.control?.startsWith('climate.') ? zone.control
+      : zone.temperature?.startsWith('climate.') ? zone.temperature : undefined;
+    if (!climate && !zone.temperature) return [];
+    const current = readNumber(hass, zone.temperature, 'temp_c')
+      ?? readControl(hass, zone.temperature?.startsWith('climate.') ? zone.temperature : climate).temp;
+    const entity = climate ? hass.states[climate] : undefined;
+    const targetValue = entity?.attributes.temperature;
+    const target = displayState(entity?.state) && typeof targetValue === 'number' && Number.isFinite(targetValue)
+      ? hass.config?.unit_system?.temperature === '°F' ? (targetValue - 32) * 5 / 9 : targetValue
+      : null;
+    return [{ name: zone.name, current, target }];
+  });
   const todayId = config.efficiency?.periods?.day?.electricity;
   const today = readNumber(hass, todayId, 'energy_kwh');
-  if (!readings.length && !todayId && !signals.length) return nothing;
+  if (!readings.length && !todayId && !signals.length && !zones.length) return nothing;
   const start = end - HISTORY_WINDOW;
   const now = Date.now();
   return html`<section class="overview" aria-label="Heat pump overview">
@@ -167,6 +184,11 @@ export function renderOverview(
       ${todayId ? html`<div><dt>Electricity today</dt><dd>${today === null || today < 0
         ? 'Unavailable' : `${today.toLocaleString(undefined, { maximumFractionDigits: 2 })} kWh`}</dd></div>` : nothing}
     </dl>
+    ${zones.length ? html`<section aria-label="Room comfort">
+      <h4>Room comfort</h4>
+      <dl class="overview-readings">${zones.map(({ name, current, target }) => html`
+        <div><dt>${name}</dt><dd>${formatTemp(current)}${target === null ? nothing : html` · Target ${formatTemp(target)}`}</dd></div>`)}</dl>
+    </section>` : nothing}
     ${readings.length || signals.length ? html`<details @toggle=${onToggle}>
       <summary>Last 24 hours</summary>
       <p role="status">${error ? 'Home Assistant history could not be loaded.' : !history ? 'Loading history…'
@@ -186,6 +208,19 @@ export function renderOverview(
           </details>`;
         })}
       </section>` : nothing}
+      ${history && config.entities.duty && history[config.entities.duty]?.length ? (() => {
+        const hotWaterStates = new Set(['dhw', ...config.rules.diverter.dhw_when.map((value) => value.trim().toLowerCase())]);
+        const rows = history[config.entities.duty].map((row) => {
+          const state = displayState(row.s.trim().toLowerCase());
+          return { ...row, s: state === null ? 'unavailable' : hotWaterStates.has(state) ? 'on' : 'off' };
+        });
+        const { starts } = summarizeRuntime(rows, start, end);
+        return html`<section class="history-series"><h4>Hot-water recharge starts</h4>
+          ${starts.length ? html`<ol class="history-events">${starts.map((time) => html`
+            <li><time datetime=${new Date(time).toISOString()}>${new Date(time).toLocaleString()}</time></li>`)}</ol>`
+            : html`<p>No transitions into hot-water mode were recorded.</p>`}
+        </section>`;
+      })() : nothing}
       ${history ? readings.map(({ label, id, numeric }) => html`<section class="history-series">
         <h4>${label}</h4>
         ${!history[id]?.length ? html`<p>No history recorded for this entity.</p>`
