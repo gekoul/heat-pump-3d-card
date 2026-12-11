@@ -460,7 +460,7 @@ export class HeatPump3dCard extends LitElement {
         : source === 'boiler' ? 'Map your boiler running signal or supply temperature in the card editor.'
           : 'Pick your heat pump mode or supply water temperature in the card editor.'}</p>` : nothing}
       ${this._efficiencyView()}
-      ${schematic && (schematic.template === 'separated' || bufferedFallback) ? this._separatedSchematic(schematic)
+      ${schematic && (schematic.template === 'separated' || (bufferedFallback && schematic.template !== 'direct')) ? this._separatedSchematic(schematic)
         : schematic ? this._directSchematic(schematic) : nothing}
       ${this._equipmentDetails()}
       ${this._overviewView()}

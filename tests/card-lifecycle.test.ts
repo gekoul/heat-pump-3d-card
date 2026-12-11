@@ -154,6 +154,46 @@ describe('card lifecycle', () => {
     card.remove();
   });
 
+  it('direct_template_mounts_the_3d_engine', async () => {
+    createEngine.mockImplementation(async () => fakeEngine());
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig({ template: 'direct', entities: { power: 'sensor.p' } });
+    document.body.appendChild(card);
+    await settle();
+    expect(createEngine).toHaveBeenCalledTimes(1);
+    expect(card.shadowRoot?.querySelector('.stage')).not.toBeNull();
+    expect(card.shadowRoot?.querySelector('.schematic')).toBeNull();
+    card.remove();
+  });
+
+  it('direct_fallback_is_the_direct_schematic', async () => {
+    createEngine.mockRejectedValue(new Error('no webgl'));
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig({ template: 'direct', entities: { power: 'sensor.p' } });
+    document.body.appendChild(card);
+    await settle();
+    expect(card.shadowRoot?.querySelector('.schematic')?.getAttribute('aria-label')).toBe('Direct system pipework');
+    card.remove();
+  });
+
+  it('separated_stays_2d', async () => {
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig({ template: 'separated', entities: { power: 'sensor.p' } });
+    document.body.appendChild(card);
+    await settle();
+    expect(createEngine).not.toHaveBeenCalled();
+    expect(card.shadowRoot?.querySelector('.schematic')?.getAttribute('aria-label')).toBe('Hydraulically separated system');
+    card.remove();
+  });
+
+  it('direct_card_size_is_8', () => {
+    const card = document.createElement('heat-pump-3d-card') as Card & { getCardSize(): number };
+    card.setConfig({ template: 'direct' });
+    expect(card.getCardSize()).toBe(8);
+    card.setConfig({ template: 'separated' });
+    expect(card.getCardSize()).toBe(5);
+  });
+
   it('opens the target supply sensor from the keyboard-accessible equipment list', async () => {
     const card = document.createElement('heat-pump-3d-card') as Card;
     card.setConfig({ view: 'status', entities: { flow_target: 'sensor.target' } });

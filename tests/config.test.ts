@@ -1,4 +1,4 @@
-import { validateConfig } from '../src/config';
+import { hasSinglePrimaryRoute, isSchematicTemplate, validateConfig } from '../src/config';
 
 describe('validateConfig', () => {
   it('missing_template_throws', () => {
@@ -90,4 +90,16 @@ it('keeps the existing four-port default and accepts tee-connected buffer layout
   expect(validateConfig({ template: 'separated' }).separator).toBe('buffer');
   expect(validateConfig({ template: 'separated', separator: 'buffer_2' }).separator).toBe('buffer_2');
   expect(validateConfig({ template: 'separated', separator: 'buffer_3' }).separator).toBe('buffer_3');
+});
+
+describe('template routing helpers', () => {
+  it('direct_is_not_a_schematic_template', () => {
+    expect(isSchematicTemplate('direct')).toBe(false);
+    expect(isSchematicTemplate('separated')).toBe(true);
+  });
+  it('single_primary_route_for_direct_without_cylinder_only', () => {
+    expect(hasSinglePrimaryRoute(validateConfig({ template: 'direct' }))).toBe(true);
+    expect(hasSinglePrimaryRoute(validateConfig({ template: 'direct', dhw: { enabled: true } }))).toBe(false);
+    expect(hasSinglePrimaryRoute(validateConfig({ template: 'buffered' }))).toBe(false);
+  });
 });
