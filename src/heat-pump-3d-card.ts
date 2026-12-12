@@ -102,12 +102,20 @@ export class HeatPump3dCard extends LitElement {
     .separator-diagram .return-line { stroke: var(--info-color, #2776a8); stroke-dasharray: 4 3; }
     .separator-diagram .tank { fill: var(--card-background-color, #fff); stroke: currentColor; }
     .emitters { padding-inline-start: 18px; margin: 6px 0 0; font-size: 0.85rem; }
-    .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; }
+    .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; container-type: inline-size; }
     .stage .chip { padding: 4px 9px; border-radius: 9px; background: rgba(12, 16, 26, 0.62); border: 1px solid rgba(255, 255, 255, 0.08);
       color: #f2f5fb; font: 600 12px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
     .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7f8aa3; font-weight: 500; }
     .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
+    /* Narrow cards (phones): value-only chips, no secondary chips, and the button row wrapped below the KPIs. */
+    @container (max-width: 520px) {
+      .stage .chip { padding: 2px 6px; font-size: 10px; }
+      .stage .chip span { display: none; }
+      .stage .chip.minor { display: none; }
+      .view-actions { top: auto; bottom: 8px; right: 8px; gap: 4px; max-width: calc(100% - 16px); }
+      .view-actions .view-button { padding: 3px 7px; font-size: 11px; }
+    }
     .setup { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; max-width: 80%;
       padding: 10px 16px; border-radius: 12px; background: rgba(16, 20, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.12);
       color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }
