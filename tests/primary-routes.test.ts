@@ -11,10 +11,10 @@ const cfg = (o: Partial<Cfg> = {}): Cfg => ({
   inline_volumiser: false, zones: [z('mixed')], ...o,
 } as Cfg);
 
-/** Every config combination: 2 unit kinds × buffered/direct × cylinder on/off × volumiser on/off. */
+/** Every config combination: 2 unit kinds × buffered/direct/heating only × cylinder on/off × volumiser on/off. */
 const COMBOS: Cfg[] = [];
 for (const kind of ['split', 'monobloc'] as const)
-  for (const template of ['buffered', 'direct'] as const)
+  for (const template of ['buffered', 'direct', 'heating_only'] as const)
     for (const enabled of [true, false])
       for (const vol of [true, false])
         COMBOS.push(cfg({ template, unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, inline_volumiser: vol }));
@@ -70,6 +70,19 @@ describe('primary pipe specs', () => {
     const s = primaryPipeSpecs(plantParts(cfg({ template: 'direct', dhw: { litres: 200, immersion: false, enabled: false } })));
     expect(s.primary_flow!.to).toEqual({ part: 'manifold', port: 'port_flow_in' });
     expect(s.emitters_return).toMatchObject({ from: { part: 'manifold', port: 'port_return_out' }, to: { at: PLACE.returnJunction } });
+  });
+  it('heating_only_split_flows_from_the_hydro_straight_into_the_buffer', () => {
+    const s = primaryPipeSpecs(plantParts(cfg({ template: 'heating_only', dhw: { litres: 200, immersion: false, enabled: false } })));
+    expect(Object.keys(s).sort()).toEqual(['buffer_return', 'primary_flow', 'primary_return', 'ref_gas', 'ref_liquid']);
+    expect(s.primary_flow).toEqual({ from: { part: 'hydro', port: 'port_flow_out' }, to: { part: 'buffer', port: 'port_primary_in' }, kind: 'flow' });
+    expect(s.buffer_return).toEqual({ from: { part: 'buffer', port: 'port_primary_out' }, to: { at: PLACE.returnJunction, dir: [0, 0, 1] }, kind: 'return' });
+    expect(s.primary_return).toEqual({ from: { at: PLACE.returnJunction, dir: [-1, 0, 0] }, to: { part: 'hydro', port: 'port_return_in' }, kind: 'return' });
+  });
+  it('heating_only_monobloc_comes_through_the_wall_into_the_buffer', () => {
+    const s = primaryPipeSpecs(plantParts(cfg({ template: 'heating_only', unit: { kind: 'monobloc' }, dhw: { litres: 200, immersion: false, enabled: false } })));
+    expect(Object.keys(s).sort()).toEqual(['buffer_return', 'primary_flow', 'primary_return']);
+    expect(s.primary_flow).toEqual({ from: { part: 'unit', port: 'port_flow_out' }, to: { part: 'buffer', port: 'port_primary_in' }, kind: 'flow', route: 'monobloc_flow' });
+    expect(s.primary_return).toMatchObject({ to: { part: 'unit', port: 'port_return_in' }, route: 'monobloc_return' });
   });
   it('direct_with_diverter_and_volumiser', () => {
     const s = primaryPipeSpecs(plantParts(cfg({ template: 'direct', inline_volumiser: true })));

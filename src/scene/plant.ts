@@ -11,7 +11,7 @@ export type PrimaryPipe = 'ref_gas' | 'ref_liquid' | 'primary_flow' | 'primary_r
   | 'to_buffer' | 'buffer_return' | 'to_dhw' | 'dhw_return' | 'to_emitters' | 'emitters_return' | 'volumiser_out';
 
 export interface PlantParts {
-  /** Template 'direct': no buffer, zones on one primary manifold. */
+  /** Template 'direct': no buffer, zones on one primary manifold. ('heating_only' = Buffered without cylinder/diverter.) */
   direct: boolean;
   monobloc: boolean;
   /** GLB names to load (zone models excluded). */
@@ -28,8 +28,10 @@ type PlantCfg = Pick<HeatPumpCardConfig, 'template' | 'unit' | 'dhw' | 'inline_v
 
 export function plantParts(cfg: PlantCfg): PlantParts {
   const direct = cfg.template === 'direct';
+  // Heating only: the Buffered plant without the hot-water cylinder and its diverter (space heating only).
+  const heatingOnly = cfg.template === 'heating_only';
   const monobloc = cfg.unit.kind === 'monobloc';
-  const cylinder = !direct || cfg.dhw.enabled;
+  const cylinder = !heatingOnly && (!direct || cfg.dhw.enabled);
   const diverter = cylinder;
   const buffer = !direct;
   const volumiser = direct && cfg.inline_volumiser;
@@ -49,7 +51,7 @@ export function plantParts(cfg: PlantCfg): PlantParts {
   const primaryPipes: PrimaryPipe[] = [
     ...(monobloc ? [] : ['ref_gas', 'ref_liquid'] as PrimaryPipe[]),
     'primary_flow',
-    ...(buffer ? ['to_buffer'] as PrimaryPipe[] : diverter ? ['to_emitters'] as PrimaryPipe[] : []),
+    ...(!diverter ? [] : buffer ? ['to_buffer'] as PrimaryPipe[] : ['to_emitters'] as PrimaryPipe[]),
     ...(cylinder ? ['to_dhw', 'dhw_return'] as PrimaryPipe[] : []),
     ...(buffer ? ['buffer_return'] as PrimaryPipe[] : ['emitters_return'] as PrimaryPipe[]),
     ...(volumiser ? ['volumiser_out'] as PrimaryPipe[] : []),

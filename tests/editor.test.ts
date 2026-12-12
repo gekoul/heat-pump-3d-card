@@ -475,3 +475,25 @@ describe('direct layout editor', () => {
     ed.remove();
   });
 });
+
+describe('heating only layout editor', () => {
+  it('labels_heating_only_as_available', () => {
+    const labels = JSON.stringify(TAB_FIELDS.heat_pump);
+    expect(labels).toContain('"label":"Heating only"');
+    expect(labels).not.toMatch(/Heating only \(/);
+  });
+  it('shows_buffer_and_circuits_but_no_cylinder', async () => {
+    const ed = await mountEditor({ template: 'heating_only' });
+    await openTab(ed, TABS.indexOf('tanks'));
+    const heads = () => [...ed.shadowRoot!.querySelectorAll('#panel h4')].map((h) => h.textContent!.replace(/\s+/g, ' ').trim());
+    expect(heads().some((h) => h.startsWith('Buffer'))).toBe(true);
+    expect(heads().some((h) => h.includes('Hot water'))).toBe(false);
+    const text = ed.shadowRoot!.querySelector('#panel')!.textContent!.replace(/\s+/g, ' ');
+    expect(text).not.toContain('Hot-water cylinder with a diverter valve');
+    expect(text).not.toContain('Inline volumiser');
+    await openTab(ed, TABS.indexOf('circuits'));
+    expect(heads().some((h) => h.startsWith('Mixed circuit'))).toBe(true);
+    expect(heads().some((h) => h.startsWith('Unmixed circuit'))).toBe(true);
+    ed.remove();
+  });
+});

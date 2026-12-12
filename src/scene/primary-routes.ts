@@ -30,14 +30,16 @@ const p = (part: Part, port: string): PipeEnd => ({ part, port });
 export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe, PrimaryPipeSpec>> {
   const mono = parts.monobloc;
   const manifoldIn = p('manifold', 'port_flow_in');
+  // Without a diverter the flow goes straight to the heating side: the buffer (heating only) or the manifold (direct).
+  const flowTo = parts.diverter ? p('diverter', 'port_in') : parts.buffer ? p('buffer', 'port_primary_in') : manifoldIn;
   const all: Record<PrimaryPipe, PrimaryPipeSpec> = {
     // Refrigerant pair: back along the garden first, then along the back wall, then up — keeps the floor clear.
     // Heating: hot gas flows outdoor unit → hydro (condenser); liquid returns hydro → outdoor unit.
     ref_gas: { from: p('unit', 'port_ref_gas'), to: p('hydro', 'port_ref_gas'), kind: 'ref_gas', order: ['z', 'x', 'y'] },
     ref_liquid: { from: p('unit', 'port_ref_liquid'), to: p('hydro', 'port_ref_liquid'), kind: 'ref_liquid', order: ['z', 'x', 'y'], reverse: true },
     primary_flow: mono
-      ? { from: p('unit', 'port_flow_out'), to: parts.diverter ? p('diverter', 'port_in') : manifoldIn, kind: 'flow', route: 'monobloc_flow' }
-      : { from: p('hydro', 'port_flow_out'), to: parts.diverter ? p('diverter', 'port_in') : manifoldIn, kind: 'flow' },
+      ? { from: p('unit', 'port_flow_out'), to: flowTo, kind: 'flow', route: 'monobloc_flow' }
+      : { from: p('hydro', 'port_flow_out'), to: flowTo, kind: 'flow' },
     to_buffer: { from: p('diverter', 'port_a'), to: p('buffer', 'port_primary_in'), kind: 'flow' },
     // Along the back wall above the volumiser and the tiles' stubs, then down to the manifold.
     to_emitters: { from: p('diverter', 'port_a'), to: manifoldIn, kind: 'flow', order: ['z', 'x', 'y'] },
@@ -67,7 +69,8 @@ const FLOW_RUN = { y: 0.97, z: -2.43 };
 
 /**
  * Outdoor unit flow port (+X) → through the low wall at `PLACE.waterEntry[0]` → back along the wall's inside face →
- * up to the flow run along the back wall → to a port pointing -X (diverter `port_in` or manifold `port_flow_in`).
+ * up to the flow run along the back wall → to a port pointing -X (diverter `port_in`, buffer
+ * `port_primary_in` or manifold `port_flow_in`).
  */
 export function monoblocFlowRoute(unit: Port, to: Port): Vector3[] {
   const E = new Vector3(...PLACE.waterEntry[0]);

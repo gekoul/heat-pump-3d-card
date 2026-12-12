@@ -412,6 +412,8 @@ export class HeatPump3dCardEditor extends LitElement {
         ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
           : t === 'efficiency' ? html`<p class="hint">Choose heat and electricity counters for the same period and equipment. Use the water formula only for a water loop with paired supply and return probes.</p>${this._sections(TAB_FIELDS.efficiency)}`
           : (this._config.template === 'direct' || isSchematicTemplate(this._config.template)) && t === 'tanks' ? this._schematicEquipment()
+          : this._config.template === 'heating_only' && t === 'tanks'
+            ? this._sections(TAB_FIELDS.tanks.filter((s) => s.title !== 'Hot water cylinder'))
           : this._config.template === 'direct' && t === 'circuits'
             ? html`<p class="hint">All emitters use the primary circuit. Map its pump in the Heat pump tab.</p>`
             : html`${t === 'heat_pump' && this._config.template === 'separated' ? this._sourceFields() : nothing}

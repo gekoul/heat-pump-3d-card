@@ -53,12 +53,13 @@ Set `dhw_when` to the state your mode sensor reports during a hot-water charge.
 
 ## Plant layouts
 
-The 3D scene draws two layouts, each with a split or a monobloc heat pump:
+The 3D scene draws three layouts, each with a split or a monobloc heat pump:
 
 | Setting | Drawn in 3D |
 | --- | --- |
 | `template: buffered` | Heat pump, hot-water cylinder, buffer, secondary pump and optional mixing valve, with mixed and direct circuits. |
 | `template: direct` | Heat pump feeding all zones on one primary manifold. No buffer, mixing valve or secondary pump. |
+| `template: heating_only` | Space heating only: heat pump, buffer, secondary pump and optional mixing valve, with mixed and direct circuits. No hot-water cylinder or diverter. |
 | `unit.kind: split` | Outdoor unit, refrigerant pipes and an indoor hydro unit. The default. |
 | `unit.kind: monobloc` | Outdoor unit with water pipes running indoors, and a small wall controller with the display. No refrigerant pipes and no hydro unit. |
 
@@ -113,7 +114,7 @@ Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still wor
 
 ## Start with one reading
 
-New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered or direct to emitters, split or monobloc) or the hydraulically separated schematic. Existing cards keep their 3D view unless you change the display setting.
+New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered, direct to emitters or heating only, split or monobloc) or the hydraulically separated schematic. Existing cards keep their 3D view unless you change the display setting.
 
 ## Direct to emitters
 
