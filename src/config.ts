@@ -1,7 +1,6 @@
 export type TemplateId = 'buffered' | 'direct' | 'heating_only' | 'separated';
 export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only', 'separated'];
 export const isSchematicTemplate = (template?: TemplateId) => template === 'separated';
-export const is3dTemplate = (template?: TemplateId) => template === 'buffered' || template === 'direct';
 export const SEPARATOR_LABELS = {
   buffer: 'Four-port buffer',
   buffer_2: 'Two-pipe buffer',
@@ -234,7 +233,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
       })),
     },
     mixing_valve: r.mixing_valve === true,
-    secondary_pump: r.secondary_pump !== false && (r.template === 'buffered' || r.template === 'separated'),
+    secondary_pump: r.secondary_pump !== false && (r.template === 'buffered' || r.template === 'heating_only' || r.template === 'separated'),
     zones,
     circuits: {
       direct: {

@@ -101,6 +101,14 @@ const directNoCylinderConfig = { ...directPlant, dhw: { enabled: false }, zones:
 const directCylinderConfig = { ...directPlant, dhw: { enabled: true, litres: 200 }, zones: directZones };
 /** Buffered layout with a monobloc outdoor unit. */
 const bufferedMonoblocConfig = { ...config, unit: { kind: 'monobloc' } };
+/** Heating only: the buffered plant without a cylinder or diverter. 2 underfloor (mixed) + 1 radiator (direct). */
+const { dhw: _dhw, ...heatingPlant } = plant;
+const { dhw_top: _dhwTop, dhw_bottom: _dhwBottom, ...heatingEntities } = E;
+const heatingOnlyConfig = {
+  ...heatingPlant, template: 'heating_only', entities: heatingEntities,
+  zones: directZones, circuits: { direct: DIRECT },
+};
+const heatingOnlyMonoblocConfig = { ...heatingOnlyConfig, unit: { kind: 'monobloc' } };
 /** Rows for the direct samples: no secondary pump, no buffer probes. */
 const directRows = (duty: string, power: string, heat: string, o: Partial<Record<string, string>> = {}, valves: string[] = ['off', 'on']): Row[] => [
   [E.duty, duty], [E.power, power, 'W'], [E.heat_output, heat, 'kW'], ['binary_sensor.primary_pump', o.pump ?? 'on'],
@@ -176,6 +184,10 @@ const SCENES: Record<string, Sample> = {
     { flow: '48.2', ret: '44.1', dhwT: '45.0', dhwB: '41.0', rad: 'idle' }, ['off', 'off']) },
   'buffered monobloc': { config: bufferedMonoblocConfig, rows: [...plantRows('Heating', '1620', '36', '5.3'), ...common({}), ...ufhRows(['off', 'on']),
     pump('35'), ...direct('heating', 'heating', 'on')] },
+  'heating only': { config: heatingOnlyConfig, rows: [...plantRows('Heating', '1550', '36', '5.0'), ...common({}), ...ufhRows(['off', 'on']),
+    pump('35'), climate(RAD, 'heating', '20.8')] },
+  'heating only monobloc': { config: heatingOnlyMonoblocConfig, rows: [...plantRows('Heating', '1550', '36', '5.0'), ...common({}),
+    ...ufhRows(['on', 'off']), pump('3'), climate(RAD, 'idle', '20.8')] },
   'direct defrost': { config: directCylinderConfig, rows: directRows('Defrost', '1900', '0', { flow: '27.5', ret: '29.0', out: '-1.5', rad: 'idle' }) },
 };
 

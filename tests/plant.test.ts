@@ -92,9 +92,37 @@ describe('plant description', () => {
     const off = primaryFlowOn(p, st({ primaryFlow: false }));
     expect(Object.entries(off).filter(([k, v]) => v && !k.startsWith('ref_'))).toEqual([]);
   });
+  it('heating_only_is_buffered_without_cylinder_or_diverter', () => {
+    for (const kind of ['split', 'monobloc'] as const) {
+      // dhw.enabled is forced false by validateConfig; even a stray `true` must not add a cylinder.
+      for (const enabled of [false, true]) {
+        const zones = [z('mixed'), z('mixed'), z('direct')];
+        const ho = plantParts(cfg({ template: 'heating_only', unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, zones }));
+        const bu = plantParts(cfg({ unit: { kind }, zones }));
+        expect(ho.buffer).toBe(true);
+        expect(ho.cylinder).toBe(false);
+        expect(ho.diverter).toBe(false);
+        expect(ho.volumiser).toBe(false);
+        expect(ho.direct).toBe(false);
+        expect(ho.models).toEqual(bu.models.filter((m) => m !== 'dhw_cylinder' && m !== 'diverter_3way'));
+        expect(ho.mains).toEqual(bu.mains);
+        expect(ho.ports).toEqual(bu.ports);
+        expect(ho.primaryPipes).toEqual([...(kind === 'split' ? ['ref_gas', 'ref_liquid'] : []), 'primary_flow', 'buffer_return', 'primary_return']);
+      }
+    }
+  });
+  it('heating_only_buffer_pipes_follow_primary_flow_whatever_the_diverter_reads', () => {
+    const p = plantParts(cfg({ template: 'heating_only', dhw: { litres: 200, immersion: false, enabled: false } }));
+    for (const diverter of ['heating', 'dhw', null] as const) {
+      const on = primaryFlowOn(p, st({ diverter }));
+      expect(on.primary_flow && on.buffer_return && on.primary_return, String(diverter)).toBe(true);
+    }
+    const off = primaryFlowOn(p, st({ primaryFlow: false }));
+    expect(off.primary_flow || off.buffer_return || off.primary_return).toBe(false);
+  });
   it('every_primary_pipe_has_a_flow_key', () => {
     for (const kind of ['split', 'monobloc'] as const)
-      for (const template of ['buffered', 'direct'] as const)
+      for (const template of ['buffered', 'direct', 'heating_only'] as const)
         for (const enabled of [true, false])
           for (const inline_volumiser of [true, false]) {
             const p = plantParts(cfg({ template, unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, inline_volumiser }));

@@ -103,3 +103,20 @@ describe('template routing helpers', () => {
     expect(hasSinglePrimaryRoute(validateConfig({ template: 'buffered' }))).toBe(false);
   });
 });
+
+describe('heating only template', () => {
+  it('gets_the_buffered_secondary_defaults_and_no_hot_water', () => {
+    const zones = [{ name: 'GF', type: 'underfloor' }, { name: 'Bed', type: 'radiator' }];
+    const ho = validateConfig({ template: 'heating_only', zones, dhw: { enabled: true } });
+    const bu = validateConfig({ template: 'buffered', zones });
+    expect(ho.dhw.enabled).toBe(false);
+    expect(ho.secondary_pump).toBe(true);
+    expect(ho.secondary_pump).toBe(bu.secondary_pump);
+    expect(validateConfig({ template: 'heating_only', secondary_pump: false }).secondary_pump).toBe(false);
+    expect(validateConfig({ template: 'heating_only', mixing_valve: true }).mixing_valve).toBe(true);
+    expect(ho.mixing_valve).toBe(bu.mixing_valve);
+    expect(ho.zones.map((z) => z.circuit)).toEqual(bu.zones.map((z) => z.circuit));
+    expect(hasSinglePrimaryRoute(ho)).toBe(true);
+    expect(isSchematicTemplate('heating_only')).toBe(false);
+  });
+});

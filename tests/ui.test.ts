@@ -112,6 +112,18 @@ describe('ui', () => {
       expect(hud.parts).toMatchObject({ buffer: false, cylinder: false });
       card.remove();
     });
+    it('heating_only_hides_cylinder_rows', async () => {
+      const card = document.createElement('heat-pump-3d-card') as HTMLElement & { setConfig(c: unknown): void };
+      card.setConfig({ template: 'heating_only', entities: { power: 'sensor.p' } });
+      document.body.appendChild(card);
+      await settle();
+      const hud = card.shadowRoot!.querySelector('hp3d-hud') as Hud;
+      expect(hud.parts).toMatchObject({ buffer: true, cylinder: false });
+      card.remove();
+      const l = await rowsFor({ buffer: true, cylinder: false });
+      expect(l).not.toContain('cylinder bottom');
+      expect(l).toContain('buffer bottom');
+    });
   });
 
   it('hud_shows_dash_for_null', async () => {
