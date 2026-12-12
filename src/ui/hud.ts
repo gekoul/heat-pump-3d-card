@@ -38,7 +38,7 @@ export class Hp3dHud extends LitElement {
       .n { font-size: 24px; }
       .l { font-size: 9px; letter-spacing: 0.1em; margin-top: 5px; }
       .pill { right: auto; left: 14px; top: 64px; padding: 4px 10px 4px 8px; font-size: 11px; }
-      .eng { top: 140px; max-height: calc(100% - 150px); }
+      .eng { top: 100px; max-height: calc(100% - 150px); }
     }
   `;
 

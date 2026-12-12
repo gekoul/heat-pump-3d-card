@@ -113,7 +113,7 @@ export class HeatPump3dCard extends LitElement {
       .stage .chip { padding: 2px 6px; font-size: 10px; }
       .stage .chip span { display: none; }
       .stage .chip.minor { display: none; }
-      .view-actions { top: 100px; right: 12px; gap: 4px; max-width: calc(100% - 24px); }
+      .view-actions { top: auto; bottom: 8px; right: 8px; gap: 4px; max-width: calc(100% - 16px); }
       .view-actions .view-button { padding: 3px 7px; font-size: 11px; }
     }
     .setup { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; max-width: 80%;

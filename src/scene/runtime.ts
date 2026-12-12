@@ -600,8 +600,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     // direct circuit: its flow temperature (when configured) at the far end of its manifold
     directFlow: directM && chip(wp(directM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(directM.n * MANIFOLD_PORT + 0.55, 0, 0)), 'Unmixed supply', 'hot minor'),
     // tank chips only for the tanks the plant has
-    dhwTop: dhw && chip(wp(dhw, 'probe_top', 0, 0.25), 'Hot water', 'hot'),
-    bufTop: buffer && chip(wp(buffer, 'probe_top', 0, 0.25), 'Buffer', 'hot'),
+    dhwTop: dhw && chip(wp(dhw, 'probe_top', 0, 0.25), 'Hot water', 'hot minor'),
+    bufTop: buffer && chip(wp(buffer, 'probe_top', 0, 0.25), 'Buffer', 'hot minor'),
     dhwBottom: dhw && chip(wp(dhw, 'probe_bottom', 0, 0.25), 'Cylinder bottom', 'cold engonly'),
     bufBottom: buffer && chip(wp(buffer, 'probe_bottom', 0, 0.25), 'Buffer bottom', 'cold engonly'),
   };
@@ -611,7 +611,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // zone label: floor name + its room/floor temperature when a sensor is configured
   const zoneChips = tiles.map((t, i) => {
     const b = box(byName(t, 'floor'));   // under the tile's front edge, whatever the emitter
-    return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.zones[i].name);
+    return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.zones[i].name, 'minor');
   });
 
   // hydro unit's (monobloc: wall controller's) display (canvas texture on the UV-mapped `display` plane; same aspect)

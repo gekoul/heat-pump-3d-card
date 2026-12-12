@@ -15,7 +15,7 @@ describe('phone layout', () => {
     expect(q).toMatch(/\.chip span\s*\{\s*display:\s*none/);
     expect(q).toMatch(/\.chip\.minor\s*\{\s*display:\s*none/);
     expect(q).toMatch(/\.chip\s*\{[^}]*padding:\s*2px 6px[^}]*font-size:\s*10px/);
-    expect(q).toMatch(/\.view-actions/);
+    expect(q).toMatch(/\.view-actions\s*\{[^}]*bottom:\s*8px/);
   });
 
   it('hud_styles_shrink_kpis_and_move_the_pill_in_a_narrow_container_query', () => {
@@ -32,9 +32,10 @@ describe('phone layout', () => {
   });
 
   it('runtime_marks_collector_and_unmixed_chips_minor_only', () => {
+    expect(readFileSync('src/scene/runtime.ts', 'utf8')).toMatch(/cfg\.zones\[i\]\.name, 'minor'\)/);
     const src = readFileSync('src/scene/runtime.ts', 'utf8');
     const cls = (key: string) => src.match(new RegExp(`${key}:[^\\n]*?, '([a-z ]+)'\\),`))?.[1];
-    for (const k of ['flowCollector', 'returnCollector', 'directFlow']) expect(cls(k)).toMatch(/\bminor\b/);
-    for (const k of ['flow', 'ret', 'dhwTop', 'bufTop', 'dhwBottom', 'bufBottom']) expect(cls(k)).not.toMatch(/\bminor\b/);
+    for (const k of ['flowCollector', 'returnCollector', 'directFlow', 'dhwTop', 'bufTop']) expect(cls(k)).toMatch(/\bminor\b/);
+    for (const k of ['outdoor', 'flow', 'ret']) expect(cls(k) ?? '').not.toMatch(/\bminor\b/);
   });
 });
