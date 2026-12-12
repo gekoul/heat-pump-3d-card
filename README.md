@@ -1,5 +1,7 @@
 # Heat Pump 3D Card
 
+**English** | [Ελληνικά](./README.el.md)
+
 A Home Assistant dashboard card that shows a heating installation as an interactive 3D cutaway, animated from your sensors. It draws buffered, direct-to-emitter, heating-only and hydraulically separated plants, with a split or monobloc heat pump, a gas boiler or a parallel hybrid. The scene includes the outdoor and indoor units, hot-water cylinder, buffer tank or low-loss header, valves, pumps, and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation, and **Show 2D** opens a schematic of the same plant.
 
 <img width="1790" height="738" alt="image" src="https://github.com/user-attachments/assets/2758efd1-7fce-412a-88de-f5c8be6b36b9" />
