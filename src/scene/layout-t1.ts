@@ -54,6 +54,15 @@ export const PLACE = {
   // Monobloc water pipes (flow, return) pass the low garden wall at ROOM.x0, level with the unit's +X water ports
   // (outdoor_monobloc: 0.32 and 0.20 m above the floor, 0.09 m in front of the unit's origin), so the garden runs are straight.
   waterEntry: [[-3.55, 0.32, 0.29], [-3.55, 0.2, 0.29]] as V3[],
+  // Wall-hung boiler (boiler_wall: 0.40 x 0.70 x 0.30 m; origin bottom-centre, depth-centred, back 0.02 off the wall).
+  // Its water ports hang 0.10 below the casing, 0.10 in front of the origin (z -2.43, the hydro unit's run along the wall).
+  // Boiler source: in the hydro unit's place (no heat pump, so no outdoor unit, hydro unit or wall controller).
+  boiler: { pos: [-2.6, 1.15, -2.53] as V3, rotY: 0 },
+  // Parallel hybrid: between the expansion vessel and the cylinder, high enough that its drops pass the heat pump's flow run.
+  boilerHybrid: { pos: [-1.25, 1.4, -2.53] as V3, rotY: 0 },
+  // Parallel hybrid: the heat pump's heating branch and the boiler's flow meet here, on the heat pump's flow run along
+  // the back wall (y 0.97, z -2.43), at the buffer's source-inlet lead; the shared supply goes on into the separator.
+  hybridJunction: [0.45, 0.97, -2.43] as V3,
 };
 
 /** Room tile (floor patch + wall stub) dimensions, metres. zone_tile.py (Blender) mirrors these numbers. */

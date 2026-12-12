@@ -1,7 +1,7 @@
 /**
  * The Three.js scene and its embedded component models.
- * Builds the Buffered, Direct, Heating-only or Hydraulically separated plant (split or monobloc unit) from the GLB
- * library, as plantParts() describes it,
+ * Builds the Buffered, Direct, Heating-only or Hydraulically separated plant (split or monobloc unit; on a separated
+ * plant a heat pump, a wall-hung boiler or both) from the GLB library, as plantParts() describes it,
  * and animates it from PlantState. Never rebuilds on state changes.
  */
 import * as THREE from 'three';
@@ -24,7 +24,7 @@ import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, tileLayo
 import { PIPE_R_ZONE, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLanes, zoneRoute,
   type DirectMain, type MixedMain } from './circuits';
 import { plantParts, primaryFlowOn } from './plant';
-import { INDOOR_CHIPS, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
+import { INDOOR_CHIPS, behindRoute, boilerRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
   directTeeX, type Part, type PipeEnd } from './primary-routes';
 import { framedDistance } from './framing';
 import { routePipe, type Axis } from './pipes';
@@ -229,10 +229,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // Split: outdoor unit + indoor hydro unit. Monobloc: the outdoor unit carries the water side; a wall controller
   // (with the display) hangs where the hydro unit was. Either indoor part opens the same entity when picked.
-  const odu = place(parts.monobloc ? 'outdoor_monobloc' : 'outdoor_split', PLACE.outdoor.pos, PLACE.outdoor.rotY, 'outdoor');
-  const hydro = parts.monobloc ? null : place('hydro_split', PLACE.hydro.pos, 0, 'hydro');
-  const controller = parts.monobloc ? place('wall_controller', PLACE.controller.pos, PLACE.controller.rotY, 'hydro') : null;
+  // A boiler source has no heat pump: the boiler hangs in the hydro unit's place. A hybrid has both, the boiler
+  // between the expansion vessel and the cylinder.
+  const odu = parts.heatPump ? place(parts.monobloc ? 'outdoor_monobloc' : 'outdoor_split', PLACE.outdoor.pos, PLACE.outdoor.rotY, 'outdoor') : null;
+  const hydro = parts.heatPump && !parts.monobloc ? place('hydro_split', PLACE.hydro.pos, 0, 'hydro') : null;
+  const controller = parts.heatPump && parts.monobloc ? place('wall_controller', PLACE.controller.pos, PLACE.controller.rotY, 'hydro') : null;
   controller?.scale.setScalar(PLACE.controller.scale);
+  const boilerSpot = parts.heatPump ? PLACE.boilerHybrid : PLACE.boiler;
+  const boiler = parts.boiler ? place('boiler_wall', boilerSpot.pos, boilerSpot.rotY, 'boiler') : null;
   place('expansion_vessel', PLACE.expansion.pos);
   const diverter = parts.diverter ? place('diverter_3way', PLACE.diverter.pos) : null;
   const dhw = parts.cylinder ? place('dhw_cylinder', PLACE.dhw.pos, 0, 'dhw') : null;
@@ -431,7 +435,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // Primary pipes: exactly the ones the plant lists, in its build order (see primary-routes.ts for the ends).
   const partObj: Record<Part, THREE.Object3D | null> = {
-    unit: odu, hydro, diverter, dhw, buffer, header, volumiser, manifold: (primaryM ?? mixedM)?.end ?? null,
+    unit: odu, hydro, boiler, diverter, dhw, buffer, header, volumiser, manifold: (primaryM ?? mixedM)?.end ?? null,
   };
   const endOf = (e: PipeEnd) => {
     if (!('part' in e)) return at(e.at, e.dir);
@@ -450,6 +454,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     else if (s.route === 'monobloc_return') tube(k, monoblocReturnRoute(from, to), color, style, r);
     else if (s.route === 'straight') tube(k, [from.p, to.p], color, style, r);
     else if (s.route === 'behind') tube(k, behindRoute(from, to), color, style, r);
+    else if (s.route === 'boiler') tube(k, boilerRoute(from, to), color, style, r, s.reverse ?? false);
     else pipe(k, from, to, color, style, r, s.order, s.reverse ?? false);
     // A brass tee body where a source pipe joins a distribution pipe (two- and three-pipe buffers).
     for (const e of [s.from, s.to]) if ('offset' in e) teeFitting(endOf(e).p);
@@ -573,7 +578,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // --- live parts ------------------------------------------------------------------
   const fans: THREE.Object3D[] = [];
-  odu.traverse((o) => { if (/^fan(_\d+)?$/.test(o.name)) fans.push(o); });
+  odu?.traverse((o) => { if (/^fan(_\d+)?$/.test(o.name)) fans.push(o); });
   const impeller = circ ? byName(circ, 'impeller') : null;
   const directImpeller = directPump ? byName(directPump, 'impeller') : null;
   const emissiveOf = (root: THREE.Object3D, n: string) => {
@@ -584,7 +589,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     return mat;
   };
   const leds = {
-    odu: emissiveOf(odu, 'led_status'),
+    odu: odu ? emissiveOf(odu, 'led_status') : null,
+    boiler: boiler ? emissiveOf(boiler, 'led_status') : null,
     diverter: diverter ? emissiveOf(diverter, 'led_status') : null,
     pump: circ ? emissiveOf(circ, 'led_ring') : null,
     directPump: directPump ? emissiveOf(directPump, 'led_ring') : null,
@@ -610,14 +616,22 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
   const above = (o: THREE.Object3D, dy = 0.25) => { const b = box(o); return new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + dy, (b.min.z + b.max.z) / 2); };
   const collM = primaryM ?? mixedM;
+  // The unit whose water ports the Flow / Return chips sit below: the hydro unit, or the boiler on a boiler source.
+  const waterUnit = hydro ?? (parts.heatPump ? null : boiler);
+  const showBoilerChip = (entity?: string) => !!(parts.heatPump && boiler && entity);
   const chips = {
-    outdoor: chip(above(odu), 'Outside'),
+    // no outdoor unit on a boiler source: the outside temperature hangs over the garden
+    outdoor: chip(odu ? above(odu) : v([PLACE.outdoor.pos[0], 0.9, PLACE.outdoor.pos[2]]), 'Outside'),
     // below the hydro unit, on its outgoing flow and incoming return pipes (George's review)
     // On their own pipe runs, clear of the refrigerant pair that rises at the hydro unit's left:
     // Flow sits on the hot run from the hydro unit towards the diverter, Return on the low return run along the wall.
     // A monobloc's indoor runs (in through the low wall) follow the same lines: same spots (INDOOR_CHIPS).
-    flow: chip(hydro ? new THREE.Vector3(wp(hydro, 'port_flow_out').x + 0.75, wp(hydro, 'port_flow_out').y - 0.02, -2.25) : v(INDOOR_CHIPS.flow), 'Flow', 'hot'),
-    ret: chip(hydro ? new THREE.Vector3(wp(hydro, 'port_return_in').x + 0.95, PLACE.returnJunction[1] + 0.16, -2.2) : v(INDOOR_CHIPS.ret), 'Return', 'cold'),
+    // A boiler source's Flow / Return are the boiler's supply and return (deriveState), on its runs in the same spots.
+    flow: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_flow_out').x + 0.75, wp(waterUnit, 'port_flow_out').y - 0.02, -2.25) : v(INDOOR_CHIPS.flow), 'Flow', 'hot'),
+    ret: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_return_in').x + 0.95, PLACE.returnJunction[1] + 0.16, -2.2) : v(INDOOR_CHIPS.ret), 'Return', 'cold'),
+    // Hybrid: the boiler's own supply / return (when mapped) beside it, right of the casing (minor: hidden on narrow cards)
+    boilerSupply: showBoilerChip(cfg.entities.boiler_supply) ? chip(wp(boiler!, 'port_flow_out').add(new THREE.Vector3(0.38, 0.75, 0)), 'Boiler supply', 'hot minor') : null,
+    boilerReturn: showBoilerChip(cfg.entities.boiler_return) ? chip(wp(boiler!, 'port_flow_out').add(new THREE.Vector3(0.38, 0.4, 0)), 'Boiler return', 'cold minor') : null,
     // collector labels at the far end of the mixed (Direct plant: primary) manifold, level with their bars
     flowCollector: collM && chip(wp(collM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(collM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot minor'),
     returnCollector: collM && chip(wp(collM.end, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(collM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold minor'),
@@ -638,27 +652,37 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     return chip(new THREE.Vector3((b.min.x + b.max.x) / 2, 0.12, b.max.z + 0.1), cfg.zones[i].name, 'minor');
   });
 
-  // hydro unit's (monobloc: wall controller's) display (canvas texture on the UV-mapped `display` plane; same aspect)
-  const dispCanvas = document.createElement('canvas');
-  dispCanvas.width = 256; dispCanvas.height = 96;
-  const dispTex = new THREE.CanvasTexture(dispCanvas);
-  dispTex.colorSpace = THREE.SRGBColorSpace;
-  const dispMat = new THREE.MeshBasicMaterial({ map: dispTex, toneMapped: false });
-  (byName((hydro ?? controller)!, 'display') as THREE.Mesh).material = dispMat;
-  disposables.push(dispTex, dispMat);
-  let dispSig = '';
+  // hydro unit's (monobloc: wall controller's) and boiler's displays (canvas texture on the UV-mapped `display` plane;
+  // same aspect): a temperature and a status line.
+  function screen(root: THREE.Object3D) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 96;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+    (byName(root, 'display') as THREE.Mesh).material = mat;
+    disposables.push(tex, mat);
+    let sig = '';
+    return (temp: number | null, status: string) => {
+      const text = temp === null ? '--.-°' : `${temp.toFixed(1)}°`;
+      const next = `${text}|${status}`;
+      if (next === sig) return;
+      sig = next;
+      const g = canvas.getContext('2d')!;
+      g.fillStyle = '#05080e'; g.fillRect(0, 0, 256, 96);
+      g.fillStyle = '#7fe3ff'; g.font = '600 44px system-ui, sans-serif';
+      g.fillText(text, 16, 56);
+      g.fillStyle = '#4f6a8a'; g.font = '600 18px system-ui, sans-serif';
+      g.fillText(status, 16, 84);
+      tex.needsUpdate = true;
+    };
+  }
+  const unitScreen = hydro ?? controller ? screen((hydro ?? controller)!) : null;
+  const boilerScreen = boiler ? screen(boiler) : null;
   function drawDisplay(s: PlantState) {
-    const flowText = s.temps.flow === null ? '--.-°' : `${s.temps.flow.toFixed(1)}°`;
-    const sig = `${flowText}|${s.mode}`;
-    if (sig === dispSig) return;
-    dispSig = sig;
-    const g = dispCanvas.getContext('2d')!;
-    g.fillStyle = '#05080e'; g.fillRect(0, 0, 256, 96);
-    g.fillStyle = '#7fe3ff'; g.font = '600 44px system-ui, sans-serif';
-    g.fillText(flowText, 16, 56);
-    g.fillStyle = '#4f6a8a'; g.font = '600 18px system-ui, sans-serif';
-    g.fillText(s.mode.toUpperCase(), 16, 84);
-    dispTex.needsUpdate = true;
+    unitScreen?.(s.temps.flow, s.mode.toUpperCase());
+    const b = s.boiler;
+    boilerScreen?.(b?.supply ?? null, b?.running === true ? 'BURNER ON' : b?.running === false ? 'STANDBY' : 'NO DATA');
   }
 
   // --- state application (no rebuilds) --------------------------------------------------
@@ -688,7 +712,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     s.zones.forEach((z, i) => {
       if (leds.zones[i]) leds.zones[i].emissiveIntensity = z.demand ? 2 : 0;
     });
-    leds.odu.emissiveIntensity = s.compressor ? 3 : 0.2;
+    if (leds.odu) leds.odu.emissiveIntensity = s.compressor ? 3 : 0.2;
+    if (leds.boiler) leds.boiler.emissiveIntensity = s.boiler?.running === true ? 3 : 0.2;
     if (leds.diverter) leds.diverter.emissiveIntensity = primary ? 3 : 0.2;
     if (leds.pump) leds.pump.emissiveIntensity = s.secondaryFlow === true ? 2.5 : 0.15;
     if (leds.directPump) leds.directPump.emissiveIntensity = s.directFlow === true ? 2.5 : 0.15;
@@ -703,6 +728,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     temp(chips.outdoor, s.temps.outdoor);
     temp(chips.flow, s.temps.flow);
     temp(chips.ret, s.temps.ret);
+    if (chips.boilerSupply) temp(chips.boilerSupply, s.boiler?.supply ?? null);
+    if (chips.boilerReturn) temp(chips.boilerReturn, s.boiler?.ret ?? null);
     if (chips.dhwTop) temp(chips.dhwTop, s.temps.dhwTop);
     if (chips.bufTop) temp(chips.bufTop, s.temps.bufTop);
     if (chips.dhwBottom) temp(chips.dhwBottom, s.temps.dhwBottom);

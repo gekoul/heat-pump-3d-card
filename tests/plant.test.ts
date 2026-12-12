@@ -243,3 +243,137 @@ describe('plant layout', () => {
     }
   });
 });
+
+describe('boiler and hybrid sources (hydraulically separated)', () => {
+  type Src = 'boiler' | 'hybrid';
+  const sep = (source: Src, separator: Separator, o: Partial<Cfg> = {}) =>
+    plantParts(cfg({ template: 'separated', separator, source, dhw: { litres: 200, immersion: false, enabled: false }, ...o } as Partial<Cfg>));
+  const dhwOn = { dhw: { litres: 200, immersion: false, enabled: true } };
+  type Boiler = { running: boolean | null; pump: boolean | null };
+  const bst = (boiler: Partial<Boiler>, o: Partial<ReturnType<typeof st>> = {}) => ({
+    ...st(o), boiler: { running: null, pump: null, supply: null, ret: null, fuelKwh: null, electricityKw: null, ...boiler },
+  });
+
+  it('boiler_source_has_no_heat_pump_models', () => {
+    for (const separator of SEPARATORS)
+      for (const kind of ['split', 'monobloc'] as const)
+        for (const enabled of [false, true]) {
+          const p = sep('boiler', separator, { unit: { kind }, dhw: { litres: 200, immersion: false, enabled } });
+          const tag = `${separator}/${kind}/${enabled}`;
+          expect(p.boiler && !p.heatPump, tag).toBe(true);
+          expect(p.monobloc, tag).toBe(false);
+          expect(p.models, tag).toContain('boiler_wall');
+          for (const m of ['outdoor_split', 'outdoor_monobloc', 'hydro_split', 'wall_controller']) expect(p.models, tag).not.toContain(m);
+          expect(p.cylinder && p.diverter, tag).toBe(enabled);
+          expect(p.separator, tag).toBe(separator);
+          expect(p.primaryPipes, tag).toEqual(['boiler_flow', ...(enabled ? ['to_separator', 'to_dhw', 'dhw_return'] : []),
+            'separator_return', 'boiler_return']);
+        }
+  });
+  it('hybrid_has_both_heat_sources', () => {
+    for (const separator of SEPARATORS)
+      for (const kind of ['split', 'monobloc'] as const)
+        for (const enabled of [false, true]) {
+          const p = sep('hybrid', separator, { unit: { kind }, dhw: { litres: 200, immersion: false, enabled } });
+          const tag = `${separator}/${kind}/${enabled}`;
+          expect(p.boiler && p.heatPump, tag).toBe(true);
+          expect(p.monobloc, tag).toBe(kind === 'monobloc');
+          expect(p.models, tag).toEqual(expect.arrayContaining(['boiler_wall',
+            ...(kind === 'monobloc' ? ['outdoor_monobloc', 'wall_controller'] : ['outdoor_split', 'hydro_split'])]));
+          // the cylinder stays on the heat pump's diverter branch
+          expect(p.cylinder && p.diverter, tag).toBe(enabled);
+          expect(p.primaryPipes, tag).toEqual([...(kind === 'split' ? ['ref_gas', 'ref_liquid'] : []), 'primary_flow',
+            ...(enabled ? ['to_separator', 'to_dhw', 'dhw_return'] : []), 'boiler_flow', 'source_supply', 'separator_return',
+            'primary_return', 'boiler_return']);
+        }
+  });
+  it('heat_pump_source_and_other_layouts_have_no_boiler', () => {
+    for (const template of ['buffered', 'direct', 'heating_only', 'separated'] as const) {
+      const p = plantParts(cfg({ template, source: template === 'separated' ? 'heat_pump' : 'boiler' } as Partial<Cfg>));
+      expect(p.boiler, template).toBe(false);
+      expect(p.heatPump, template).toBe(true);
+      expect(p.models, template).not.toContain('boiler_wall');
+      expect(p.primaryPipes.some((k) => k.startsWith('boiler_') || k === 'source_supply'), template).toBe(false);
+    }
+  });
+  it('boiler_pipes_follow_the_circulator_then_the_running_signal', () => {
+    const p = sep('boiler', 'buffer');
+    const all = (on: Record<string, boolean>) => p.primaryPipes.every((k) => on[k]);
+    const none = (on: Record<string, boolean>) => p.primaryPipes.every((k) => !on[k]);
+    // the circulator signal wins: it can run on after the burner stops, or be off while the burner fires
+    expect(all(primaryFlowOn(p, bst({ pump: true, running: false })))).toBe(true);
+    expect(none(primaryFlowOn(p, bst({ pump: false, running: true })))).toBe(true);
+    // without a circulator signal the running signal stands in
+    expect(all(primaryFlowOn(p, bst({ running: true })))).toBe(true);
+    expect(none(primaryFlowOn(p, bst({ running: false })))).toBe(true);
+    expect(none(primaryFlowOn(p, bst({})))).toBe(true);
+    // the heat pump's primary flow (none here) never moves the boiler's water
+    expect(none(primaryFlowOn(p, bst({ pump: false }, { primaryFlow: true, compressor: true })))).toBe(true);
+  });
+  it('boiler_diverter_on_hot_water_stops_the_separator_source_pipes', () => {
+    for (const separator of SEPARATORS) {
+      const p = sep('boiler', separator, dhwOn);
+      const dhw = primaryFlowOn(p, bst({ pump: true }, { diverter: 'dhw' }));
+      expect(dhw.to_separator || dhw.separator_return, separator).toBe(false);
+      expect(dhw.boiler_flow && dhw.to_dhw && dhw.dhw_return && dhw.boiler_return, separator).toBe(true);
+      const heat = primaryFlowOn(p, bst({ pump: true }, { diverter: 'heating' }));
+      expect(heat.to_separator && heat.separator_return && heat.boiler_flow && heat.boiler_return, separator).toBe(true);
+      expect(heat.to_dhw || heat.dhw_return, separator).toBe(false);
+    }
+  });
+  it('hybrid_sources_run_independently', () => {
+    for (const separator of SEPARATORS) {
+      const p = sep('hybrid', separator, dhwOn);
+      // boiler only (heat pump off): the boiler loop and the shared separator pipes
+      const boiler = primaryFlowOn(p, bst({ pump: true }, { primaryFlow: false, compressor: false }));
+      expect(boiler.boiler_flow && boiler.boiler_return && boiler.source_supply && boiler.separator_return, separator).toBe(true);
+      expect(boiler.primary_flow || boiler.to_separator || boiler.to_dhw || boiler.primary_return || boiler.ref_gas, separator).toBe(false);
+      // heat pump only: as on a heat-pump source, plus the shared supply into the separator
+      const hp = primaryFlowOn(p, bst({ pump: false }));
+      expect(hp.primary_flow && hp.to_separator && hp.source_supply && hp.separator_return && hp.primary_return, separator).toBe(true);
+      expect(hp.boiler_flow || hp.boiler_return, separator).toBe(false);
+      // both: the heat pump charging the cylinder while the boiler heats the separator
+      const both = primaryFlowOn(p, bst({ pump: true }, { diverter: 'dhw' }));
+      expect(both.to_dhw && both.dhw_return && both.boiler_flow && both.source_supply && both.separator_return, separator).toBe(true);
+      expect(both.to_separator, separator).toBe(false);
+      // neither
+      const off = primaryFlowOn(p, bst({ pump: false }, { primaryFlow: false, compressor: false }));
+      expect(Object.values(off).some(Boolean), separator).toBe(false);
+    }
+  });
+  it('every_boiler_and_hybrid_pipe_has_a_flow_key', () => {
+    for (const source of ['boiler', 'hybrid'] as const)
+      for (const separator of SEPARATORS)
+        for (const enabled of [true, false]) {
+          const p = sep(source, separator, { dhw: { litres: 200, immersion: false, enabled } });
+          for (const s of [st(), st({ diverter: 'dhw' }), bst({ pump: true }), bst({ running: true }, { diverter: null })]) {
+            const on = primaryFlowOn(p, s);
+            expect(Object.keys(on).sort()).toEqual([...p.primaryPipes].sort());
+            for (const k of p.primaryPipes) expect(typeof on[k], `${source}/${separator}/${enabled}: ${k}`).toBe('boolean');
+          }
+        }
+  });
+});
+
+describe('boiler placement', () => {
+  const W = 0.40, D = 0.30;
+  it('boiler_source_takes_the_hydro_units_spot', () => {
+    expect(PLACE.boiler.pos[0]).toBe(PLACE.hydro.pos[0]);
+    expect(PLACE.boiler.pos[1]).toBe(PLACE.hydro.pos[1]);
+    // back on the wall: the origin is depth-centred
+    expect(PLACE.boiler.pos[2] - D / 2).toBeLessThan(ROOM.z0 + 0.03);
+    expect(PLACE.boiler.pos[2] - D / 2).toBeGreaterThan(ROOM.z0);
+  });
+  it('hybrid_boiler_hangs_between_the_vessel_and_the_cylinder', () => {
+    const [x, y, zz] = PLACE.boilerHybrid.pos;
+    expect(zz).toBe(PLACE.boiler.pos[2]);
+    const vesselR = 0.14, cylR = 0.38;
+    expect(x - W / 2).toBeGreaterThan(PLACE.expansion.pos[0] + vesselR + 0.1);
+    expect(x + W / 2).toBeLessThan(PLACE.dhw.pos[0] - cylR);
+    // clear of the hydro unit (0.52 wide)
+    expect(x - W / 2).toBeGreaterThan(PLACE.hydro.pos[0] + 0.26);
+    // its pipes drop past the heat pump's flow run (y 0.97) and the boiler stays below the wall top
+    expect(y - 0.1).toBeGreaterThan(1.1);
+    expect(y + 0.7 + 0.25).toBeLessThan(ROOM.wallH);
+  });
+});

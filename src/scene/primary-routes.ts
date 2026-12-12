@@ -8,8 +8,11 @@ import { PLACE, ROOM, type V3 } from './layout-t1';
 import { PORT_LEAD, simplify, type Axis } from './pipes';
 import type { PlantParts, PrimaryPipe } from './plant';
 
-/** Scene parts a primary pipe can connect to. `unit` = the outdoor unit; `manifold` = the zone manifold's first end. */
-export type Part = 'unit' | 'hydro' | 'diverter' | 'dhw' | 'buffer' | 'header' | 'volumiser' | 'manifold';
+/**
+ * Scene parts a primary pipe can connect to. `unit` = the outdoor unit; `boiler` = the wall-hung boiler; `manifold` =
+ * the zone manifold's first end.
+ */
+export type Part = 'unit' | 'hydro' | 'boiler' | 'diverter' | 'dhw' | 'buffer' | 'header' | 'volumiser' | 'manifold';
 /**
  * A model port; a fixed point with the direction a pipe leaves it in (for the end: the direction pointing out); or a
  * tee: a point `offset` from a model port (on the pipe leaving that port) with the direction the branch leaves it in.
@@ -23,14 +26,16 @@ export interface PrimaryPipeSpec {
   /**
    * Default: an orthogonal port-to-port route (`order`, see routePipe). `straight`: one leg, ends only.
    * `behind`: back behind the tanks first, along them, then forward into the end (see behindRoute).
+   * `boiler`: from the hybrid boiler (`from`) back to the wall, along it, then forward into the end (see boilerRoute).
    */
-  route?: 'monobloc_flow' | 'monobloc_return' | 'straight' | 'behind';
+  route?: 'monobloc_flow' | 'monobloc_return' | 'straight' | 'behind' | 'boiler';
   order?: Axis[];
   /** Water runs from `to` to `from`. */
   reverse?: boolean;
 }
 
 const J = PLACE.returnJunction;
+const HJ = PLACE.hybridJunction;
 const p = (part: Part, port: string): PipeEnd => ({ part, port });
 
 /**
@@ -72,11 +77,15 @@ export function distributionPorts(parts: Pick<PlantParts, 'header'>): { part: 'b
 
 export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe, PrimaryPipeSpec>> {
   const mono = parts.monobloc;
+  const hybrid = parts.heatPump && parts.boiler;
   const manifoldIn = p('manifold', 'port_flow_in');
   const sep = separatorSource(parts);
+  // Hybrid: the heat pump's heating branch ends at the hybrid supply junction, coming along the flow run (no
+  // diverter) or down from the diverter; the shared supply goes on from there.
+  const heatingInlet: PipeEnd = hybrid ? { at: HJ, dir: parts.diverter ? [0, 1, 0] : [-1, 0, 0] } : sep.inlet;
   // Without a diverter the flow goes straight to the heating side: the separator (separated), the buffer (heating
   // only) or the manifold (direct).
-  const flowTo = parts.diverter ? p('diverter', 'port_in') : parts.separator ? sep.inlet
+  const flowTo = parts.diverter ? p('diverter', 'port_in') : parts.separator ? heatingInlet
     : parts.buffer ? p('buffer', 'port_primary_in') : manifoldIn;
   const all: Record<PrimaryPipe, PrimaryPipeSpec> = {
     // Refrigerant pair: back along the garden first, then along the back wall, then up — keeps the floor clear.
@@ -96,15 +105,27 @@ export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe,
     volumiser_out: { from: p('volumiser', 'port_out'), to: { at: J, dir: [1, 0, 0] }, kind: 'return', route: 'straight' },
     // Separated: the diverter's heating port feeds the separator's source inlet. The supply tee of a two-/three-pipe
     // buffer sits on the tank's far (+X) side: reach it behind the tank, clear of its top.
-    to_separator: 'offset' in sep.inlet
-      ? { from: p('diverter', 'port_a'), to: sep.inlet, kind: 'flow', route: 'behind' }
-      : { from: p('diverter', 'port_a'), to: sep.inlet, kind: 'flow' },
+    to_separator: 'offset' in heatingInlet
+      ? { from: p('diverter', 'port_a'), to: heatingInlet, kind: 'flow', route: 'behind' }
+      : { from: p('diverter', 'port_a'), to: heatingInlet, kind: 'flow' },
     // Source return: from the separator to the return junction. The two-pipe return tee and the header's return go
     // back towards the wall first (behind the tank, under the diverter and cylinder pipes).
     separator_return: {
       from: sep.outlet, to: { at: J, dir: [0, 0, 1] }, kind: 'return',
       ...(parts.separator === 'buffer_2' || parts.header ? { order: ['z', 'x', 'y'] as Axis[] } : {}),
     },
+    // Boiler source: the boiler hangs in the hydro unit's place and its pipes take the hydro unit's runs.
+    // Hybrid: the boiler's flow comes along the wall into the hybrid supply junction from behind; its return leaves
+    // the return junction towards the wall (see boilerRoute).
+    boiler_flow: hybrid
+      ? { from: p('boiler', 'port_flow_out'), to: { at: HJ, dir: [0, 0, -1] }, kind: 'flow', route: 'boiler' }
+      : { from: p('boiler', 'port_flow_out'), to: flowTo, kind: 'flow' },
+    boiler_return: hybrid
+      ? { from: p('boiler', 'port_return_in'), to: { at: J, dir: [0, 0, -1] }, kind: 'return', route: 'boiler', reverse: true }
+      : { from: { at: J, dir: [-1, 0, 0] }, to: p('boiler', 'port_return_in'), kind: 'return' },
+    // Hybrid: on from the junction into the separator's source inlet: forward into the four-port buffer's inlet (the
+    // junction sits on its lead), along the wall to the header's inlet or behind the tank to the shared supply tee.
+    source_supply: { from: { at: HJ, dir: parts.separator === 'buffer' ? [0, 0, 1] : [1, 0, 0] }, to: sep.inlet, kind: 'flow' },
     primary_return: mono
       ? { from: { at: J, dir: [-1, 0, 0] }, to: p('unit', 'port_return_in'), kind: 'return', route: 'monobloc_return' }
       : { from: { at: J, dir: [-1, 0, 0] }, to: p('hydro', 'port_return_in'), kind: 'return' },
@@ -146,6 +167,21 @@ export function monoblocReturnRoute(from: Port, unit: Port): Vector3[] {
   const F = from.p;
   const P = (x: number, y: number, z: number) => new Vector3(x, y, z);
   return simplify([F.clone(), P(IN_X, F.y, F.z), P(IN_X, R.y, F.z), P(IN_X, R.y, R.z), R, unit.p.clone()]);
+}
+
+/** The `boiler` route's run along the back wall: behind the heat pump's flow run (z -2.43) and the return junction. */
+export const BOILER_RUN_Z = -2.6;
+
+/**
+ * Hybrid boiler: out of its bottom port along the lead → back to BOILER_RUN_Z → down to the end's height → along the
+ * wall → forward into the end along its lead (`to.d` points out of the end). Used for the flow into the hybrid supply
+ * junction and (reversed) for the return from the return junction.
+ */
+export function boilerRoute(boiler: Port, to: Port): Vector3[] {
+  const A = boiler.p.clone().addScaledVector(boiler.d, PORT_LEAD);
+  const L = to.p.clone().addScaledVector(to.d, PORT_LEAD);
+  const P = (x: number, y: number, z: number) => new Vector3(x, y, z);
+  return simplify([boiler.p.clone(), A, P(A.x, A.y, BOILER_RUN_Z), P(A.x, L.y, BOILER_RUN_Z), P(L.x, L.y, BOILER_RUN_Z), L, to.p.clone()]);
 }
 
 /** The `behind` route's run along the back: behind the tanks (buffer back face z -2.15), in line with the return junction. */

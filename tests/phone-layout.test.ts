@@ -38,4 +38,8 @@ describe('phone layout', () => {
     for (const k of ['flowCollector', 'returnCollector', 'directFlow', 'dhwTop', 'bufTop']) expect(cls(k)).toMatch(/\bminor\b/);
     for (const k of ['outdoor', 'flow', 'ret']) expect(cls(k) ?? '').not.toMatch(/\bminor\b/);
   });
+  it('runtime_marks_the_hybrid_boiler_chips_minor', () => {
+    const src = readFileSync('src/scene/runtime.ts', 'utf8');
+    for (const k of ['boilerSupply', 'boilerReturn']) expect(src).toMatch(new RegExp(`${k}: [^\\n]*'(hot|cold) minor'\\)`));
+  });
 });
