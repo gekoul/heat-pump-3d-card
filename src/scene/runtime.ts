@@ -55,10 +55,10 @@ const UFH_SIZE = 1.0;
 
 const v = (p: V3) => new THREE.Vector3(...p);
 /**
- * Hybrid boiler label: offset from the boiler's flow port (right connection, 0.10 below the casing): right of the
- * casing's edge (0.08 from the port) and level with the connections, below the casing.
+ * Hybrid boiler label: offset from the boiler's flow port (right connection, 0.10 below the 0.70 m casing): centred
+ * over the casing and above its top, on the empty wall, clear of the cylinder and Flow/Return labels below.
  */
-export const BOILER_CHIP: V3 = [0.45, -0.08, 0.1];
+export const BOILER_CHIP: V3 = [-0.12, 1.0, 0.1];
 
 function pulseTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');

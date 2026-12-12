@@ -57,11 +57,11 @@ describe('phone layout', () => {
     const only = makePairChip(document, 'Boiler', 'minor', { supply: false, ret: true });
     expect([...only.root.querySelectorAll('b')].map((b) => b.className)).toEqual(['cold']);
   });
-  it('boiler_label_sits_off_the_casing_by_the_connections', () => {
+  it('boiler_label_sits_above_the_casing', () => {
     const [x, y] = BOILER_CHIP;
     // flow port is 0.12 right of centre, 0.10 below the 0.40 x 0.70 casing
-    expect(0.12 + x - 0.2).toBeGreaterThan(0.25);   // label centre well right of the casing edge
-    expect(y).toBeLessThan(0.1);                    // below the casing bottom
+    expect(Math.abs(0.12 + x)).toBeLessThan(0.05);  // label centred over the casing
+    expect(y).toBeGreaterThan(0.1 + 0.7);           // above the casing top
     const css = cssOf((HeatPump3dCard as unknown as { styles: unknown }).styles);
     expect(css).toMatch(/\.chip\.pair b\s*\{\s*display:\s*block/);
   });
