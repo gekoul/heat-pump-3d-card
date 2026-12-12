@@ -39,6 +39,14 @@ export const PLACE = {
     returnTee: [2.2, 0.45, -2.45] as V3,
   },
   returnJunction: [0.18, 0.2, -2.3] as V3,           // cylinder + buffer returns meet behind the diverter
+  // Monobloc: the wall controller takes the hydro unit's wall spot (same height and depth).
+  controller: { pos: [-2.6, 1.15, -2.45] as V3, rotY: 0 },
+  // Direct layout: the inline volumiser (Ø0.36 m, 0.71 m tall) stands on the floor in the space the buffer leaves,
+  // left of the manifold, on the return run (z of the return junction); clear of the cylinder at x -0.55 and the tiles.
+  volumiser: { pos: [1.3, 0, -2.3] as V3, rotY: 0 },
+  // Monobloc water pipes (flow, return) pass the low garden wall at ROOM.x0, level with the unit's +X water ports
+  // (about 0.32 and 0.20 m above the floor), at the outdoor unit's depth.
+  waterEntry: [[-3.55, 0.32, 0.2], [-3.55, 0.2, 0.2]] as V3[],
 };
 
 /** Room tile (floor patch + wall stub) dimensions, metres. zone_tile.py (Blender) mirrors these numbers. */
