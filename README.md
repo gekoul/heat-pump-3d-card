@@ -49,7 +49,20 @@ rules:
       - DHW
 ```
 
-Set `dhw_when` to the state your mode sensor reports during a hot-water charge. This release supports the buffered split-system layout shown above.
+Set `dhw_when` to the state your mode sensor reports during a hot-water charge.
+
+## Plant layouts
+
+The 3D scene draws two layouts, each with a split or a monobloc heat pump:
+
+| Setting | Drawn in 3D |
+| --- | --- |
+| `template: buffered` | Heat pump, hot-water cylinder, buffer, secondary pump and optional mixing valve, with mixed and direct circuits. |
+| `template: direct` | Heat pump feeding all zones on one primary manifold. No buffer, mixing valve or secondary pump. |
+| `unit.kind: split` | Outdoor unit, refrigerant pipes and an indoor hydro unit. The default. |
+| `unit.kind: monobloc` | Outdoor unit with water pipes running indoors, and a small wall controller with the display. No refrigerant pipes and no hydro unit. |
+
+The Direct layout can add a hot-water cylinder fed by a diverter valve (`dhw.enabled: true`) and an inline volumiser on the shared return (`inline_volumiser: true`). Without the cylinder there is no diverter and flow goes straight to the manifold. Zone `circuit` values are ignored in the Direct layout. `template: separated` stays a 2D schematic.
 
 ## Zones and circuits
 
@@ -100,13 +113,13 @@ Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still wor
 
 ## Start with one reading
 
-New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the buffered split-system 3D view or the direct-to-emitters 2D schematic. Existing cards keep their 3D view unless you change the display setting.
+New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered or direct to emitters, split or monobloc) or the hydraulically separated schematic. Existing cards keep their 3D view unless you change the display setting.
 
 ## Direct to emitters
 
-In the editor choose **Display → Plant layout**, then **Heat pump → Direct to emitters (2D schematic)**. All zones share the primary circuit. Map **Primary pump** if its status is available. The card can infer circulation from the compressor signal when a pump reading is absent.
+In the editor choose **Display → Plant layout**, then **Heat pump → Direct to emitters**. The card draws it in 3D, for a split or a monobloc heat pump. All zones share the primary circuit. Map **Primary pump** if its status is available. The card can infer circulation from the compressor signal when a pump reading is absent.
 
-In **Tanks**, add an inline volumiser only if it is installed on the shared return. Enable the cylinder option for a hot-water branch fed by a diverter valve. When valve position or duty cannot identify the active branch, the schematic shows it as unknown.
+In **Tanks**, add an inline volumiser only if it is installed on the shared return. Enable the cylinder option for a hot-water branch fed by a diverter valve. When valve position or duty cannot identify the active branch, the card shows it as unknown. If the 3D renderer fails, the card falls back to a 2D schematic of the same plant.
 
 ```yaml
 type: custom:heat-pump-3d-card
@@ -172,7 +185,7 @@ For hybrid heat-pump COP, enable **COP meters cover the heat pump alone** under 
 
 ## Everyday and installer views
 
-Select **Show 2D** on the buffered 3D card for a live schematic. Use **Show 3D** to return, or **Reset view** to reset the 3D camera after orbiting. The card switches to the live schematic if the 3D renderer fails. **Retry 3D** is available from the fallback. The 3D scene respects the browser's reduced-motion preference and uses static flow highlights in that mode.
+Select **Show 2D** on a 3D card for a live schematic. Use **Show 3D** to return, or **Reset view** to reset the 3D camera after orbiting. The card switches to the live schematic if the 3D renderer fails. **Retry 3D** is available from the fallback. The 3D scene respects the browser's reduced-motion preference and uses static flow highlights in that mode.
 
 Open **Equipment details** to inspect mapped readings and open their native Home Assistant entity dialogs. Add a **Target supply temperature** sensor in the **Heat pump** tab to see the target alongside actual supply and return readings.
 
