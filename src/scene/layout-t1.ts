@@ -25,6 +25,9 @@ export const PLACE = {
   diverter: { pos: [0.18, 1.62, -1.75] as V3, rotY: 0 },
   dhw: { pos: [-0.55, 0, -1.75] as V3, rotY: 0 },
   buffer: { pos: [1.0, 0, -1.75] as V3, rotY: 0 },
+  // Hydraulically separated with a low-loss header: the header stands where the buffer would (its supplies level with
+  // the mixer, so the distribution flow runs straight to it).
+  header: { pos: [1.0, 0, -1.75] as V3, rotY: 0 },
   mixer: { pos: [1.86, 1.176, -1.75] as V3, rotY: 0 }, // level with the buffer's secondary flow tapping
   circulator: { pos: [2.3, 0.62, -1.75] as V3, rotY: 0 },  // front on the mixer's axis (George's review)
   manifold: { pos: [2.75, 0.45, -2.45] as V3 },     // first port module starts here (return bar axis)

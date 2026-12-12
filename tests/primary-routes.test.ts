@@ -1,8 +1,10 @@
 import { Vector3 } from 'three';
-import { plantParts } from '../src/scene/plant';
-import { INDOOR_CHIPS, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs, type Part, type PipeEnd } from '../src/scene/primary-routes';
+import { plantParts, primaryFlowOn } from '../src/scene/plant';
+import { BEHIND_Z, INDOOR_CHIPS, RETURN_TEE, SUPPLY_TEE, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute,
+  primaryPipeSpecs, type Part, type PipeEnd } from '../src/scene/primary-routes';
 import { PLACE, ROOM, STATS_FLOOR } from '../src/scene/layout-t1';
-import type { Circuit } from '../src/config';
+import { SEPARATORS, type Circuit } from '../src/config';
+import manifest from '../assets/manifest.json';
 
 type Cfg = Parameters<typeof plantParts>[0];
 const z = (circuit: Circuit) => ({ name: 'Zone', circuit, type: 'radiator' as const });
@@ -19,6 +21,21 @@ for (const kind of ['split', 'monobloc'] as const)
       for (const vol of [true, false])
         COMBOS.push(cfg({ template, unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, inline_volumiser: vol }));
 
+/** Hydraulically separated: 4 separators × 2 unit kinds × cylinder on/off × zones on mixed only / direct only / both. */
+const SEPARATED: Cfg[] = [];
+for (const separator of SEPARATORS)
+  for (const kind of ['split', 'monobloc'] as const)
+    for (const enabled of [true, false])
+      for (const zones of [[z('mixed')], [z('direct')], [z('mixed'), z('direct')]])
+        SEPARATED.push(cfg({ template: 'separated', separator, unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, zones }));
+
+const MANIFEST = manifest as Record<string, { nodes: string[] }>;
+/** The model each part is drawn with. */
+const modelOf = (part: Part, monobloc: boolean): string => ({
+  unit: monobloc ? 'outdoor_monobloc' : 'outdoor_split', hydro: 'hydro_split', diverter: 'diverter_3way', dhw: 'dhw_cylinder',
+  buffer: 'buffer_tank', header: 'low_loss_header', volumiser: 'volumiser', manifold: 'manifold_end',
+} as Record<Part, string>)[part];
+
 const partOf = (e: PipeEnd): Part | null => ('part' in e ? e.part : null);
 const v = (p: number[]) => new Vector3(p[0], p[1], p[2]);
 const port = (p: number[], d: number[]) => ({ p: v(p), d: v(d) });
@@ -33,16 +50,16 @@ function orthogonal(pts: Vector3[]) {
 
 describe('primary pipe specs', () => {
   it('a_spec_for_every_primary_pipe_and_nothing_else', () => {
-    for (const c of COMBOS) {
+    for (const c of [...COMBOS, ...SEPARATED]) {
       const p = plantParts(c);
       expect(Object.keys(primaryPipeSpecs(p)).sort()).toEqual([...p.primaryPipes].sort());
     }
   });
   it('specs_only_use_parts_the_plant_has', () => {
-    for (const c of COMBOS) {
+    for (const c of [...COMBOS, ...SEPARATED]) {
       const p = plantParts(c);
       const has: Record<Part, boolean> = {
-        unit: true, hydro: !p.monobloc, diverter: p.diverter, dhw: p.cylinder, buffer: p.buffer, volumiser: p.volumiser, manifold: true,
+        unit: true, hydro: !p.monobloc, diverter: p.diverter, dhw: p.cylinder, buffer: p.buffer, header: p.header, volumiser: p.volumiser, manifold: true,
       };
       for (const s of Object.values(primaryPipeSpecs(p))) {
         for (const e of [s.from, s.to]) {
@@ -89,6 +106,93 @@ describe('primary pipe specs', () => {
     expect(s.to_emitters).toMatchObject({ from: { part: 'diverter', port: 'port_a' }, to: { part: 'manifold', port: 'port_flow_in' } });
     expect(s.emitters_return).toMatchObject({ from: { part: 'manifold', port: 'port_return_out' }, to: { part: 'volumiser', port: 'port_in' } });
     expect(s.volumiser_out).toMatchObject({ from: { part: 'volumiser', port: 'port_out' }, to: { at: PLACE.returnJunction } });
+  });
+});
+
+describe('hydraulically separated pipe specs', () => {
+  const sep = (separator: string, o: Partial<Cfg> = {}) =>
+    primaryPipeSpecs(plantParts(cfg({ template: 'separated', separator, dhw: { litres: 200, immersion: false, enabled: false }, ...o } as Partial<Cfg>)));
+  const withDhw = { dhw: { litres: 200, immersion: false, enabled: true } };
+  const J = PLACE.returnJunction;
+
+  it('every_pipe_has_a_flow_key_and_every_end_is_a_real_port', () => {
+    for (const c of [...COMBOS, ...SEPARATED]) {
+      const p = plantParts(c);
+      const flow = primaryFlowOn(p, { compressor: true, primaryFlow: true, diverter: 'heating' });
+      for (const [k, s] of Object.entries(primaryPipeSpecs(p))) {
+        expect(typeof flow[k], `${k} has no flow key`).toBe('boolean');
+        for (const e of [s!.from, s!.to]) {
+          if (!('part' in e)) continue;
+          const model = modelOf(e.part, p.monobloc);
+          expect(p.models, `${k}: ${model} not loaded`).toContain(model);
+          expect(MANIFEST[model].nodes, `${k}: ${model} has no ${e.port}`).toContain(e.port);
+        }
+      }
+      // the distribution mains start and end on ports of the separator the plant has
+      if (p.separator) {
+        const d = distributionPorts(p);
+        const model = modelOf(d.part, p.monobloc);
+        expect(p.models).toContain(model);
+        expect(MANIFEST[model].nodes).toEqual(expect.arrayContaining([d.flow, d.ret]));
+      }
+    }
+  });
+  it('four_port_buffer_uses_its_own_source_ports', () => {
+    const s = sep('buffer');
+    expect(Object.keys(s).sort()).toEqual(['primary_flow', 'primary_return', 'ref_gas', 'ref_liquid', 'separator_return']);
+    expect(s.primary_flow).toEqual({ from: { part: 'hydro', port: 'port_flow_out' }, to: { part: 'buffer', port: 'port_primary_in' }, kind: 'flow' });
+    expect(s.separator_return).toEqual({ from: { part: 'buffer', port: 'port_primary_out' }, to: { at: J, dir: [0, 0, 1] }, kind: 'return' });
+    expect(sep('buffer', withDhw).to_separator).toEqual({ from: { part: 'diverter', port: 'port_a' }, to: { part: 'buffer', port: 'port_primary_in' }, kind: 'flow' });
+    expect(distributionPorts(plantParts(cfg({ template: 'separated', separator: 'buffer' } as Partial<Cfg>))))
+      .toEqual({ part: 'buffer', flow: 'port_sec_flow', ret: 'port_sec_return' });
+  });
+  it('two_pipe_buffer_tees_into_both_distribution_pipes', () => {
+    const s = sep('buffer_2');
+    expect(s.primary_flow!.to).toEqual(SUPPLY_TEE);
+    expect(s.separator_return).toEqual({ from: RETURN_TEE, to: { at: J, dir: [0, 0, 1] }, kind: 'return', order: ['y', 'z', 'x'] });
+    expect(SUPPLY_TEE).toMatchObject({ part: 'buffer', port: 'port_sec_flow' });
+    expect(RETURN_TEE).toMatchObject({ part: 'buffer', port: 'port_sec_return' });
+    // the diverter reaches the supply tee behind the tank
+    expect(sep('buffer_2', withDhw).to_separator).toEqual({ from: { part: 'diverter', port: 'port_a' }, to: SUPPLY_TEE, kind: 'flow', route: 'behind' });
+    // monobloc: through the wall straight to the tee
+    expect(sep('buffer_2', { unit: { kind: 'monobloc' } }).primary_flow).toMatchObject({ to: SUPPLY_TEE, route: 'monobloc_flow' });
+  });
+  it('three_pipe_buffer_shares_the_supply_tee_and_returns_separately', () => {
+    const s = sep('buffer_3');
+    expect(s.primary_flow!.to).toEqual(SUPPLY_TEE);
+    expect(s.separator_return).toEqual({ from: { part: 'buffer', port: 'port_primary_out' }, to: { at: J, dir: [0, 0, 1] }, kind: 'return' });
+  });
+  it('tees_sit_on_the_distribution_ports_straight_lead', () => {
+    for (const t of [SUPPLY_TEE, RETURN_TEE]) {
+      if (!('offset' in t)) throw new Error('not a tee');
+      const [dx, dy, dz] = t.offset;
+      expect(dy).toBe(0);
+      expect(dz).toBe(0);
+      expect(dx).toBeGreaterThan(0.02);       // clear of the stub's union
+      expect(dx).toBeLessThan(0.08);          // before the pipe's first bend (PORT_LEAD)
+    }
+  });
+  it('header_has_source_ports_on_one_side_and_distribution_on_the_other', () => {
+    const s = sep('header');
+    expect(s.primary_flow!.to).toEqual({ part: 'header', port: 'port_src_in' });
+    expect(s.separator_return).toMatchObject({ from: { part: 'header', port: 'port_src_out' }, to: { at: J } });
+    expect(sep('header', withDhw).to_separator).toMatchObject({ from: { part: 'diverter', port: 'port_a' }, to: { part: 'header', port: 'port_src_in' } });
+    expect(distributionPorts(plantParts(cfg({ template: 'separated', separator: 'header' } as Partial<Cfg>))))
+      .toEqual({ part: 'header', flow: 'port_dist_out', ret: 'port_dist_in' });
+  });
+  it('behind_route_goes_round_the_back_of_the_tank', () => {
+    const from = port([PLACE.diverter.pos[0] + 0.085, PLACE.diverter.pos[1], PLACE.diverter.pos[2]], [1, 0, 0]);
+    const tee = port([1.51, 1.176, -1.75], [0, 0, -1]);
+    const r = behindRoute(from, tee);
+    orthogonal(r);
+    expect(r[0].distanceTo(from.p)).toBeLessThan(1e-9);
+    expect(r[r.length - 1].distanceTo(tee.p)).toBeLessThan(1e-9);
+    // the run along X is behind the buffer (back face z -1.75 - 0.4)
+    const alongX = r.findIndex((p, i) => i > 0 && Math.abs(p.x - r[i - 1].x) > 0.5);
+    expect(r[alongX].z).toBe(BEHIND_Z);
+    expect(BEHIND_Z).toBeLessThan(PLACE.buffer.pos[2] - 0.45);
+    // enters the tee against its direction
+    expect(r[r.length - 1].clone().sub(r[r.length - 2]).normalize().dot(tee.d)).toBeCloseTo(-1);
   });
 });
 
