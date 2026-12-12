@@ -131,6 +131,7 @@ describe('plant layout', () => {
     // wall_controller's origin is the back of its housing: flat on the back wall's face, where the hydro unit hangs.
     expect(PLACE.controller.pos[2]).toBe(ROOM.z0);
     expect(PLACE.controller.pos[0]).toBe(PLACE.hydro.pos[0]);
+    expect(PLACE.controller.scale).toBeGreaterThan(1); // readable at the default camera; scales about the back-centre origin
   });
   it('water_entry_passes_the_garden_wall', () => {
     expect(PLACE.waterEntry.length).toBeGreaterThanOrEqual(2);

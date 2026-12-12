@@ -230,6 +230,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const odu = place(parts.monobloc ? 'outdoor_monobloc' : 'outdoor_split', PLACE.outdoor.pos, PLACE.outdoor.rotY, 'outdoor');
   const hydro = parts.monobloc ? null : place('hydro_split', PLACE.hydro.pos, 0, 'hydro');
   const controller = parts.monobloc ? place('wall_controller', PLACE.controller.pos, PLACE.controller.rotY, 'hydro') : null;
+  controller?.scale.setScalar(PLACE.controller.scale);
   place('expansion_vessel', PLACE.expansion.pos);
   const diverter = parts.diverter ? place('diverter_3way', PLACE.diverter.pos) : null;
   const dhw = parts.cylinder ? place('dhw_cylinder', PLACE.dhw.pos, 0, 'dhw') : null;

@@ -41,7 +41,9 @@ export const PLACE = {
   returnJunction: [0.18, 0.2, -2.3] as V3,           // cylinder + buffer returns meet behind the diverter
   // Monobloc: the wall controller takes the hydro unit's wall spot (same x), at eye height. Its origin is the back of
   // the housing, so it sits on the back wall's face (ROOM.z0).
-  controller: { pos: [-2.6, 1.45, -2.7] as V3, rotY: 0 },
+  // The model is 0.16 x 0.12 m; it is drawn at `scale` (about its back-centre origin, so it stays on the wall) so the
+  // display reads at the default camera.
+  controller: { pos: [-2.6, 1.45, -2.7] as V3, rotY: 0, scale: 2 },
   // Direct layout: the inline volumiser (Ø0.36 m, 0.71 m tall) stands on the floor in the space the buffer leaves,
   // left of the manifold, on the return run (z of the return junction); clear of the cylinder at x -0.55 and the tiles.
   // Turned half round so its inlet (high) faces the manifold (+X) and its outlet (low) the return junction (-X).
