@@ -92,6 +92,18 @@ describe('plant description', () => {
     const off = primaryFlowOn(p, st({ primaryFlow: false }));
     expect(Object.entries(off).filter(([k, v]) => v && !k.startsWith('ref_'))).toEqual([]);
   });
+  it('every_primary_pipe_has_a_flow_key', () => {
+    for (const kind of ['split', 'monobloc'] as const)
+      for (const template of ['buffered', 'direct'] as const)
+        for (const enabled of [true, false])
+          for (const inline_volumiser of [true, false]) {
+            const p = plantParts(cfg({ template, unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, inline_volumiser }));
+            for (const s of [st(), st({ diverter: 'dhw' }), st({ primaryFlow: false, compressor: false }), st({ diverter: null })]) {
+              const on = primaryFlowOn(p, s);
+              for (const k of p.primaryPipes) expect(typeof on[k], `${template}/${kind}/${enabled}/${inline_volumiser}: ${k}`).toBe('boolean');
+            }
+          }
+  });
   it('refrigerant_follows_compressor', () => {
     const p = plantParts(cfg());
     const on = primaryFlowOn(p, st({ compressor: true, primaryFlow: false }));
@@ -116,7 +128,9 @@ describe('plant layout', () => {
     expect(x + r).toBeLessThan(PLACE.manifold.pos[0]);
   });
   it('controller_on_back_wall', () => {
-    expect(PLACE.controller.pos[2]).toBe(PLACE.hydro.pos[2]);
+    // wall_controller's origin is the back of its housing: flat on the back wall's face, where the hydro unit hangs.
+    expect(PLACE.controller.pos[2]).toBe(ROOM.z0);
+    expect(PLACE.controller.pos[0]).toBe(PLACE.hydro.pos[0]);
   });
   it('water_entry_passes_the_garden_wall', () => {
     expect(PLACE.waterEntry.length).toBeGreaterThanOrEqual(2);
