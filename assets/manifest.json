@@ -117,6 +117,18 @@
     ],
     "portAxis": "+Y"
   },
+  "low_loss_header": {
+    "nodes": [
+      "low_loss_header",
+      "body",
+      "port_src_in",
+      "port_src_out",
+      "port_dist_out",
+      "port_dist_in"
+    ],
+    "portAxis": "+Y",
+    "diameter": 0.1
+  },
   "manifold_end": {
     "nodes": [
       "manifold_end",
