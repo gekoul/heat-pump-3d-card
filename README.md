@@ -1,6 +1,6 @@
 # Heat Pump 3D Card
 
-A Home Assistant dashboard card that shows a heat-pump installation as an interactive 3D cutaway. The buffered split-system layout shows the outdoor and indoor units, hot-water cylinder, buffer tank, valves, pumps and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation.
+A Home Assistant dashboard card that shows a heating installation as an interactive 3D cutaway, animated from your sensors. It draws buffered, direct-to-emitter, heating-only and hydraulically separated plants, with a split or monobloc heat pump, a gas boiler or a parallel hybrid. The scene includes the outdoor and indoor units, hot-water cylinder, buffer tank or low-loss header, valves, pumps, and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation, and **Show 2D** opens a schematic of the same plant.
 
 <img width="1790" height="738" alt="image" src="https://github.com/user-attachments/assets/2758efd1-7fce-412a-88de-f5c8be6b36b9" />
 
@@ -53,13 +53,16 @@ Set `dhw_when` to the state your mode sensor reports during a hot-water charge.
 
 ## Plant layouts
 
-The 3D scene draws three layouts, each with a split or a monobloc heat pump:
+The 3D scene draws four layouts. Each works with a split or a monobloc heat pump, and the separated layout can also take a boiler or a parallel hybrid source:
 
 | Setting | Drawn in 3D |
 | --- | --- |
 | `template: buffered` | Heat pump, hot-water cylinder, buffer, secondary pump and optional mixing valve, with mixed and direct circuits. |
 | `template: direct` | Heat pump feeding all zones on one primary manifold. No buffer, mixing valve or secondary pump. |
 | `template: heating_only` | Space heating only: heat pump, buffer, secondary pump and optional mixing valve, with mixed and direct circuits. No hot-water cylinder or diverter. |
+| `template: separated` | Separate source and distribution loops joined by a four-port, two-pipe or three-pipe buffer or a low-loss header (`separator`). The distribution side matches the Buffered layout. See [Hydraulically separated systems](#hydraulically-separated-systems). |
+| `source: boiler` | Separated layout only. A wall-hung boiler replaces the heat pump. An optional cylinder sits on the boiler's diverter. |
+| `source: hybrid` | Separated layout only. The heat pump and the boiler both feed the separator. The cylinder stays on the heat-pump diverter. |
 | `unit.kind: split` | Outdoor unit, refrigerant pipes and an indoor hydro unit. The default. |
 | `unit.kind: monobloc` | Outdoor unit with water pipes running indoors, and a small wall controller with the display. No refrigerant pipes and no hydro unit. |
 
