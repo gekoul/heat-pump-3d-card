@@ -1,6 +1,7 @@
 export type TemplateId = 'buffered' | 'direct' | 'heating_only' | 'separated';
 export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only', 'separated'];
-export const isSchematicTemplate = (template?: TemplateId) => template === 'direct' || template === 'separated';
+export const isSchematicTemplate = (template?: TemplateId) => template === 'separated';
+export const is3dTemplate = (template?: TemplateId) => template === 'buffered' || template === 'direct';
 export const SEPARATOR_LABELS = {
   buffer: 'Four-port buffer',
   buffer_2: 'Two-pipe buffer',
@@ -212,7 +213,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     dhw: {
       litres: Number(obj(r.dhw).litres) || 300,
       immersion: obj(r.dhw).immersion === true,
-      enabled: r.template === 'buffered' || (isSchematicTemplate(r.template) && obj(r.dhw).enabled === true),
+      enabled: r.template === 'buffered' || ((r.template === 'direct' || isSchematicTemplate(r.template)) && obj(r.dhw).enabled === true),
     },
     buffer: { litres: Number(obj(r.buffer).litres) || 500 },
     inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
@@ -256,3 +257,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     },
   };
 }
+
+/** Direct/heating-only layouts have one primary route unless a cylinder adds a second. */
+export const hasSinglePrimaryRoute = (cfg: Pick<HeatPumpCardConfig, 'template' | 'dhw'>) =>
+  cfg.template !== 'buffered' && !cfg.dhw.enabled;

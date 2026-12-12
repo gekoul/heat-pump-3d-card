@@ -83,6 +83,30 @@ const eightConfig = {
   circuits: { direct: DIRECT },
 };
 
+/** Direct to emitters (no buffer, mixer or secondary pump): all zones on one primary manifold. */
+const directPlant = {
+  type: 'custom:heat-pump-3d-card',
+  template: 'direct',
+  entities: { ...E, primary_pump: 'binary_sensor.primary_pump' },
+  statistics: STATISTICS,
+};
+const directZones = [ufh(0), ufh(1), { name: 'Kitchen', type: 'radiator', control: RAD }];
+/** Monobloc, cylinder, inline volumiser, 2 underfloor + 1 radiator. */
+const directMonoblocConfig = {
+  ...directPlant, unit: { kind: 'monobloc' }, inline_volumiser: true, dhw: { enabled: true, litres: 200, immersion: true }, zones: directZones,
+};
+/** Split heat pump, no cylinder, no volumiser. */
+const directNoCylinderConfig = { ...directPlant, dhw: { enabled: false }, zones: directZones };
+/** Split heat pump with a cylinder on a diverter valve. */
+const directCylinderConfig = { ...directPlant, dhw: { enabled: true, litres: 200 }, zones: directZones };
+/** Buffered layout with a monobloc outdoor unit. */
+const bufferedMonoblocConfig = { ...config, unit: { kind: 'monobloc' } };
+/** Rows for the direct samples: no secondary pump, no buffer probes. */
+const directRows = (duty: string, power: string, heat: string, o: Partial<Record<string, string>> = {}, valves: string[] = ['off', 'on']): Row[] => [
+  [E.duty, duty], [E.power, power, 'W'], [E.heat_output, heat, 'kW'], ['binary_sensor.primary_pump', o.pump ?? 'on'],
+  ...common(o), ...ufhRows(valves), climate(RAD, o.rad ?? 'heating', '20.8'),
+];
+
 const STATS: Row[] = [
   ['sensor.heat_pump_energy_today', '12.46', 'kWh'], ['sensor.heat_pump_heat_today', '38.9', 'kWh'],
   ['sensor.heat_pump_space_cop_today', '3.21'], ['sensor.heat_pump_space_heat_today', '31.2', 'kWh'],
@@ -146,6 +170,13 @@ const SCENES: Record<string, Sample> = {
   'eight zones': { config: eightConfig, rows: [...plantRows('Heating', '1700', '36', '5.6'), ...common({}), ...ufhRows(['on', 'off', 'on', 'off']),
     pump('35'), climate(RAD, 'heating', '20.8'), climate('climate.bedroom_radiator', 'idle', '19.9'),
     climate(FC, 'heating', '21.6', 'high'), [FC_VALVE, 'on'], [FC_FAN, 'on', undefined, { percentage: 40 }]] },
+  'direct monobloc': { config: directMonoblocConfig, rows: directRows('Heating', '1450', '4.6') },
+  'direct no cylinder': { config: directNoCylinderConfig, rows: directRows('Heating', '1380', '4.3') },
+  'direct hot water': { config: directCylinderConfig, rows: directRows('DHW', '2300', '5.9',
+    { flow: '48.2', ret: '44.1', dhwT: '45.0', dhwB: '41.0', rad: 'idle' }, ['off', 'off']) },
+  'buffered monobloc': { config: bufferedMonoblocConfig, rows: [...plantRows('Heating', '1620', '36', '5.3'), ...common({}), ...ufhRows(['off', 'on']),
+    pump('35'), ...direct('heating', 'heating', 'on')] },
+  'direct defrost': { config: directCylinderConfig, rows: directRows('Defrost', '1900', '0', { flow: '27.5', ret: '29.0', out: '-1.5', rad: 'idle' }) },
 };
 
 const toHass = (rows: Row[]): HomeAssistant => ({

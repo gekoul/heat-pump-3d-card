@@ -1,4 +1,4 @@
-import { isSchematicTemplate, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
+import { hasSinglePrimaryRoute, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
 import { readPeriodCop, type PeriodCop } from './efficiency';
 import { readControl } from './control';
@@ -116,7 +116,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant): Plant
   const dutyRoute = routeDuty && dhwValues.includes(routeDuty) ? 'dhw'
     : routeDuty === 'dhw' ? 'dhw'
     : routeDuty === 'heating' || routeDuty === 'buffer' || routeDuty === 'cooling' ? 'heating' : null;
-  const singlePrimaryRoute = isSchematicTemplate(cfg.template) && !cfg.dhw.enabled;
+  const singlePrimaryRoute = hasSinglePrimaryRoute(cfg);
   const diverter: PlantState['diverter'] = singlePrimaryRoute ? 'heating' : e.diverter
     ? (position === null ? null : position ? 'dhw' : 'heating')
     : dutyRoute;

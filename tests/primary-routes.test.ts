@@ -1,0 +1,153 @@
+import { Vector3 } from 'three';
+import { plantParts } from '../src/scene/plant';
+import { INDOOR_CHIPS, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs, type Part, type PipeEnd } from '../src/scene/primary-routes';
+import { PLACE, ROOM, STATS_FLOOR } from '../src/scene/layout-t1';
+import type { Circuit } from '../src/config';
+
+type Cfg = Parameters<typeof plantParts>[0];
+const z = (circuit: Circuit) => ({ name: 'Zone', circuit, type: 'radiator' as const });
+const cfg = (o: Partial<Cfg> = {}): Cfg => ({
+  template: 'buffered', unit: { kind: 'split' }, dhw: { litres: 200, immersion: false, enabled: true },
+  inline_volumiser: false, zones: [z('mixed')], ...o,
+} as Cfg);
+
+/** Every config combination: 2 unit kinds × buffered/direct × cylinder on/off × volumiser on/off. */
+const COMBOS: Cfg[] = [];
+for (const kind of ['split', 'monobloc'] as const)
+  for (const template of ['buffered', 'direct'] as const)
+    for (const enabled of [true, false])
+      for (const vol of [true, false])
+        COMBOS.push(cfg({ template, unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, inline_volumiser: vol }));
+
+const partOf = (e: PipeEnd): Part | null => ('part' in e ? e.part : null);
+const v = (p: number[]) => new Vector3(p[0], p[1], p[2]);
+const port = (p: number[], d: number[]) => ({ p: v(p), d: v(d) });
+
+function orthogonal(pts: Vector3[]) {
+  for (let i = 1; i < pts.length; i++) {
+    const d = pts[i].clone().sub(pts[i - 1]);
+    const moving = [d.x, d.y, d.z].filter((c) => Math.abs(c) > 1e-9).length;
+    expect(moving, `leg ${i - 1}→${i} is not axis-aligned`).toBe(1);
+  }
+}
+
+describe('primary pipe specs', () => {
+  it('a_spec_for_every_primary_pipe_and_nothing_else', () => {
+    for (const c of COMBOS) {
+      const p = plantParts(c);
+      expect(Object.keys(primaryPipeSpecs(p)).sort()).toEqual([...p.primaryPipes].sort());
+    }
+  });
+  it('specs_only_use_parts_the_plant_has', () => {
+    for (const c of COMBOS) {
+      const p = plantParts(c);
+      const has: Record<Part, boolean> = {
+        unit: true, hydro: !p.monobloc, diverter: p.diverter, dhw: p.cylinder, buffer: p.buffer, volumiser: p.volumiser, manifold: true,
+      };
+      for (const s of Object.values(primaryPipeSpecs(p))) {
+        for (const e of [s.from, s.to]) {
+          const part = partOf(e);
+          if (part) expect(has[part], `${part} used but not built`).toBe(true);
+        }
+      }
+    }
+  });
+  it('buffered_split_specs_are_todays_pipes', () => {
+    const s = primaryPipeSpecs(plantParts(cfg()));
+    expect(s.ref_gas).toMatchObject({ from: { part: 'unit', port: 'port_ref_gas' }, to: { part: 'hydro', port: 'port_ref_gas' }, kind: 'ref_gas', order: ['z', 'x', 'y'] });
+    expect(s.ref_liquid).toMatchObject({ kind: 'ref_liquid', order: ['z', 'x', 'y'], reverse: true });
+    expect(s.primary_flow).toEqual({ from: { part: 'hydro', port: 'port_flow_out' }, to: { part: 'diverter', port: 'port_in' }, kind: 'flow' });
+    expect(s.to_buffer).toEqual({ from: { part: 'diverter', port: 'port_a' }, to: { part: 'buffer', port: 'port_primary_in' }, kind: 'flow' });
+    expect(s.buffer_return).toEqual({ from: { part: 'buffer', port: 'port_primary_out' }, to: { at: PLACE.returnJunction, dir: [0, 0, 1] }, kind: 'return' });
+    expect(s.primary_return).toEqual({ from: { at: PLACE.returnJunction, dir: [-1, 0, 0] }, to: { part: 'hydro', port: 'port_return_in' }, kind: 'return' });
+  });
+  it('monobloc_water_comes_from_the_outdoor_unit_through_the_wall', () => {
+    const s = primaryPipeSpecs(plantParts(cfg({ unit: { kind: 'monobloc' } })));
+    expect(s.primary_flow).toMatchObject({ from: { part: 'unit', port: 'port_flow_out' }, route: 'monobloc_flow' });
+    expect(s.primary_return).toMatchObject({ to: { part: 'unit', port: 'port_return_in' }, route: 'monobloc_return' });
+  });
+  it('direct_without_diverter_flows_straight_to_the_manifold', () => {
+    const s = primaryPipeSpecs(plantParts(cfg({ template: 'direct', dhw: { litres: 200, immersion: false, enabled: false } })));
+    expect(s.primary_flow!.to).toEqual({ part: 'manifold', port: 'port_flow_in' });
+    expect(s.emitters_return).toMatchObject({ from: { part: 'manifold', port: 'port_return_out' }, to: { at: PLACE.returnJunction } });
+  });
+  it('direct_with_diverter_and_volumiser', () => {
+    const s = primaryPipeSpecs(plantParts(cfg({ template: 'direct', inline_volumiser: true })));
+    expect(s.to_emitters).toMatchObject({ from: { part: 'diverter', port: 'port_a' }, to: { part: 'manifold', port: 'port_flow_in' } });
+    expect(s.emitters_return).toMatchObject({ from: { part: 'manifold', port: 'port_return_out' }, to: { part: 'volumiser', port: 'port_in' } });
+    expect(s.volumiser_out).toMatchObject({ from: { part: 'volumiser', port: 'port_out' }, to: { at: PLACE.returnJunction } });
+  });
+});
+
+describe('monobloc water routes', () => {
+  // outdoor_monobloc ports (GLB): flow (0.74, 0.32, 0.09), return (0.74, 0.20, 0.09), both +X; unit at PLACE.outdoor.
+  const o = PLACE.outdoor.pos;
+  const unitFlow = port([o[0] + 0.74, 0.32, o[2] + 0.09], [1, 0, 0]);
+  const unitRet = port([o[0] + 0.74, 0.20, o[2] + 0.09], [1, 0, 0]);
+  const divIn = port([PLACE.diverter.pos[0] - 0.085, PLACE.diverter.pos[1], PLACE.diverter.pos[2]], [-1, 0, 0]);
+  const manIn = port([PLACE.manifold.pos[0] - 0.095, PLACE.manifold.pos[1] + 0.2, PLACE.manifold.pos[2]], [-1, 0, 0]);
+  const J = port(PLACE.returnJunction, [-1, 0, 0]);
+  const has = (pts: Vector3[], q: number[]) => pts.some((p) => p.distanceTo(v(q)) < 1e-9);
+  /** Indoors (past the low wall) a pipe stays off the floor stats panel. */
+  const clearOfStats = (pts: Vector3[]) => {
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      if (Math.min(a.x, b.x) < ROOM.x0) continue;
+      const overX = Math.max(a.x, b.x) > STATS_FLOOR.x0 && Math.min(a.x, b.x) < STATS_FLOOR.x1;
+      const overZ = Math.max(a.z, b.z) > STATS_FLOOR.z0 && Math.min(a.z, b.z) < STATS_FLOOR.z1;
+      expect(overX && overZ, `leg ${i - 1}→${i} crosses the stats floor`).toBe(false);
+    }
+  };
+
+  it('water_entry_is_level_with_the_unit_ports', () => {
+    const near = (a: number[], b: Vector3) => expect(v(a).distanceTo(b)).toBeLessThan(1e-9);
+    near(PLACE.waterEntry[0], new Vector3(ROOM.x0, unitFlow.p.y, unitFlow.p.z));
+    near(PLACE.waterEntry[1], new Vector3(ROOM.x0, unitRet.p.y, unitRet.p.z));
+  });
+  for (const [name, to] of [['diverter', divIn], ['manifold', manIn]] as const) {
+    it(`flow_to_${name}_passes_the_wall_entry`, () => {
+      const r = monoblocFlowRoute(unitFlow, to);
+      orthogonal(r);
+      expect(r[0].distanceTo(unitFlow.p)).toBeLessThan(1e-9);
+      expect(r[r.length - 1].distanceTo(to.p)).toBeLessThan(1e-9);
+      // enters the target port against its direction
+      const last = r[r.length - 1].clone().sub(r[r.length - 2]).normalize();
+      expect(last.dot(to.d)).toBeCloseTo(-1);
+      // crosses the low wall at the entry point (the leg through x0 contains it)
+      const cross = r.findIndex((p, i) => i > 0 && r[i - 1].x < ROOM.x0 && p.x >= ROOM.x0);
+      expect(cross).toBeGreaterThan(0);
+      expect(r[cross - 1].y).toBeCloseTo(PLACE.waterEntry[0][1]);
+      expect(r[cross - 1].z).toBeCloseTo(PLACE.waterEntry[0][2]);
+      clearOfStats(r);
+      // stays inside the room once in
+      for (const p of r.slice(cross)) expect(p.x).toBeGreaterThan(ROOM.x0);
+      for (const p of r) { expect(p.z).toBeGreaterThan(ROOM.z0 + 0.1); expect(p.y).toBeGreaterThan(0.1); }
+    });
+  }
+  it('return_from_the_junction_back_through_the_wall', () => {
+    const r = monoblocReturnRoute(J, unitRet);
+    orthogonal(r);
+    expect(r[0].distanceTo(J.p)).toBeLessThan(1e-9);
+    expect(r[r.length - 1].distanceTo(unitRet.p)).toBeLessThan(1e-9);
+    expect(has(r, PLACE.waterEntry[1]) || r.some((p, i) => i > 0 && r[i - 1].x > ROOM.x0 && p.x < ROOM.x0 && p.y === PLACE.waterEntry[1][1])).toBe(true);
+    clearOfStats(r);
+    // runs past the expansion vessel's tee on the primary return
+    const t = v(PLACE.expansionTee);
+    const onRun = r.some((p, i) => i > 0 && Math.abs(p.y - t.y) < 1e-9 && Math.abs(p.z - t.z) < 1e-9
+      && Math.abs(r[i - 1].y - t.y) < 1e-9 && Math.abs(r[i - 1].z - t.z) < 1e-9 && Math.min(p.x, r[i - 1].x) <= t.x && Math.max(p.x, r[i - 1].x) >= t.x);
+    expect(onRun).toBe(true);
+  });
+  it('flow_and_return_runs_never_meet', () => {
+    const f = monoblocFlowRoute(unitFlow, divIn), r = monoblocReturnRoute(J, unitRet);
+    // sample both polylines; keep 2 pipe radii + a little apart
+    const sample = (pts: Vector3[]) => pts.slice(1).flatMap((p, i) => Array.from({ length: 40 }, (_, k) => pts[i].clone().lerp(p, k / 39)));
+    const fs = sample(f), rs = sample(r);
+    let min = Infinity;
+    for (const a of fs) for (const b of rs) min = Math.min(min, a.distanceTo(b));
+    expect(min).toBeGreaterThan(0.08);
+  });
+  it('indoor_chips_sit_on_the_indoor_runs', () => {
+    expect(INDOOR_CHIPS.flow[0]).toBeGreaterThan(ROOM.x0);
+    expect(INDOOR_CHIPS.ret[0]).toBeGreaterThan(ROOM.x0);
+  });
+});

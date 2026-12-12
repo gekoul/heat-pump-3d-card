@@ -147,6 +147,17 @@
     ],
     "portAxis": "+Y"
   },
+  "outdoor_monobloc": {
+    "nodes": [
+      "outdoor_monobloc",
+      "fan",
+      "fan_2",
+      "led_status",
+      "port_flow_out",
+      "port_return_in"
+    ],
+    "portAxis": "+Y"
+  },
   "outdoor_split": {
     "nodes": [
       "outdoor_split",
@@ -177,6 +188,24 @@
     ],
     "portAxis": "+Y",
     "loopLength": 7.0925
+  },
+  "volumiser": {
+    "nodes": [
+      "volumiser",
+      "body",
+      "port_in",
+      "port_out"
+    ],
+    "portAxis": "+Y",
+    "litres": 50
+  },
+  "wall_controller": {
+    "nodes": [
+      "wall_controller",
+      "display",
+      "led_status"
+    ],
+    "portAxis": "+Y"
   },
   "zone_tile": {
     "nodes": [

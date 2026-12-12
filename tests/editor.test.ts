@@ -352,7 +352,7 @@ describe('simple status', () => {
 });
 
 describe('direct schematic', () => {
-  it('draws the configured cylinder and inline return volumiser without mounting WebGL', async () => {
+  it('draws the configured cylinder and inline return volumiser in the 2D fallback', async () => {
     const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
     card.setConfig({ template: 'direct', unit: { kind: 'monobloc' }, dhw: { enabled: true }, inline_volumiser: true,
       entities: { duty: 'sensor.duty', primary_pump: 'binary_sensor.pump' } });
@@ -360,6 +360,7 @@ describe('direct schematic', () => {
       'sensor.duty': { entity_id: 'sensor.duty', state: 'DHW', attributes: {} },
       'binary_sensor.pump': { entity_id: 'binary_sensor.pump', state: 'on', attributes: {} },
     } };
+    (card as unknown as { _showSchematic: boolean })._showSchematic = true; // the 2D fallback view of the Direct layout
     document.body.appendChild(card);
     await card.updateComplete;
     const root = card.shadowRoot!;
@@ -455,4 +456,22 @@ it('shows parallel boiler and heat-pump activity beside distinct hot-water routi
   expect(text).toContain('Parallel boiler on heating branch · Running');
   expect(text).toContain('Hot-water cylinder Heat-pump branch');
   card.remove();
+});
+
+describe('direct layout editor', () => {
+  it('labels_direct_and_monobloc_as_available', () => {
+    const labels = JSON.stringify(TAB_FIELDS.heat_pump);
+    expect(labels).toContain('"label":"Direct to emitters"');
+    expect(labels).toContain('"label":"Monobloc (outdoor unit only)"');
+    expect(labels).not.toContain('Direct to emitters (2D');
+    expect(labels).not.toContain('Monobloc (coming');
+  });
+  it('direct_keeps_volumiser_and_cylinder_checkboxes', async () => {
+    const ed = await mountEditor({ template: 'direct' });
+    await openTab(ed, TABS.indexOf('tanks'));
+    const text = ed.shadowRoot!.textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('Inline volumiser on the shared return');
+    expect(text).toContain('Hot-water cylinder with a diverter valve');
+    ed.remove();
+  });
 });
