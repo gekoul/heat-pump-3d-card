@@ -32,6 +32,14 @@ export class Hp3dHud extends LitElement {
     .eng .row { display: flex; justify-content: space-between; gap: 10px; }
     .eng .sec { margin: 6px 0 2px; font: 600 9.5px system-ui, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; color: #6f7c97; }
     .eng .sec:first-child { margin-top: 0; }
+    /* Narrow cards: smaller KPIs on one line; the mode pill drops below them (the card puts its buttons under the pill). */
+    @container (max-width: 520px) {
+      .top { left: 14px; top: 12px; gap: 16px; }
+      .n { font-size: 24px; }
+      .l { font-size: 9px; letter-spacing: 0.1em; margin-top: 5px; }
+      .pill { right: auto; left: 14px; top: 64px; padding: 4px 10px 4px 8px; font-size: 11px; }
+      .eng { top: 140px; max-height: calc(100% - 150px); }
+    }
   `;
 
   render() {
