@@ -51,3 +51,11 @@ describe('3D assets', () => {
     expect(total).toBeLessThanOrEqual(BUDGET_BYTES);
   });
 });
+
+describe('low-loss header model', () => {
+  it('has_source_and_distribution_ports', () => {
+    const m = JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
+    expect(m.low_loss_header.nodes).toEqual(['low_loss_header', 'body', 'port_src_in', 'port_src_out', 'port_dist_out', 'port_dist_in']);
+    expect(m.low_loss_header.stretch).toBeUndefined();
+  });
+});

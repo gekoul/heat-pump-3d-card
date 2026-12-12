@@ -378,6 +378,7 @@ describe('direct schematic', () => {
 it('renders a low-loss header and keeps DHW separate from the distribution loop', async () => {
   const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
   card.setConfig({ template: 'separated', separator: 'header', dhw: { enabled: true } });
+  (card as unknown as { _showSchematic: boolean })._showSchematic = true; // Show 2D: a heat-pump source is drawn in 3D
   document.body.appendChild(card);
   await card.updateComplete;
   const root = card.shadowRoot!;
@@ -396,6 +397,7 @@ it('shows shared tees for a two-pipe buffer and separate lower returns for a thr
   const card = document.createElement('heat-pump-3d-card') as HeatPump3dCard;
   const config = { template: 'separated', entities: { buffer_top: 'sensor.buffer' } };
   card.setConfig({ ...config, separator: 'buffer_2' });
+  (card as unknown as { _showSchematic: boolean })._showSchematic = true; // Show 2D: a heat-pump source is drawn in 3D
   card.hass = { states: { 'sensor.buffer': { entity_id: 'sensor.buffer', state: '35', attributes: { unit_of_measurement: '°C' } } } };
   document.body.appendChild(card);
   await card.updateComplete;
@@ -473,6 +475,24 @@ describe('direct layout editor', () => {
     expect(text).toContain('Inline volumiser on the shared return');
     expect(text).toContain('Hot-water cylinder with a diverter valve');
     ed.remove();
+  });
+});
+
+describe('hydraulically separated layout editor', () => {
+  it('labels_separated_without_the_2d_qualifier', () => {
+    const labels = JSON.stringify(TAB_FIELDS.heat_pump);
+    expect(labels).toContain('"label":"Hydraulically separated"');
+    expect(labels).not.toContain('2D schematic');
+  });
+  it('notes_that_boiler_and_hybrid_sources_stay_2d', async () => {
+    for (const source of ['boiler', 'hybrid']) {
+      const ed = await mountEditor({ template: 'separated', source });
+      expect(ed.shadowRoot!.textContent, source).toContain('Boiler and hybrid plants are shown as a 2D schematic');
+      ed.remove();
+    }
+    const hp = await mountEditor({ template: 'separated' });
+    expect(hp.shadowRoot!.textContent).not.toContain('2D schematic');
+    hp.remove();
   });
 });
 

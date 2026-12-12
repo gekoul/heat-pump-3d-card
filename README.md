@@ -63,7 +63,7 @@ The 3D scene draws three layouts, each with a split or a monobloc heat pump:
 | `unit.kind: split` | Outdoor unit, refrigerant pipes and an indoor hydro unit. The default. |
 | `unit.kind: monobloc` | Outdoor unit with water pipes running indoors, and a small wall controller with the display. No refrigerant pipes and no hydro unit. |
 
-The Direct layout can add a hot-water cylinder fed by a diverter valve (`dhw.enabled: true`) and an inline volumiser on the shared return (`inline_volumiser: true`). Without the cylinder there is no diverter and flow goes straight to the manifold. Zone `circuit` values are ignored in the Direct layout. `template: separated` stays a 2D schematic.
+The Direct layout can add a hot-water cylinder fed by a diverter valve (`dhw.enabled: true`) and an inline volumiser on the shared return (`inline_volumiser: true`). Without the cylinder there is no diverter and flow goes straight to the manifold. Zone `circuit` values are ignored in the Direct layout. `template: separated` with a heat-pump source is drawn in 3D too (see below); boiler and hybrid sources stay a 2D schematic.
 
 ## Zones and circuits
 
@@ -114,7 +114,7 @@ Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still wor
 
 ## Start with one reading
 
-New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered, direct to emitters or heating only, split or monobloc) or the hydraulically separated schematic. Existing cards keep their 3D view unless you change the display setting.
+New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered, direct to emitters, heating only or hydraulically separated, split or monobloc). Separated plants with a boiler or hybrid source use the 2D schematic. Existing cards keep their 3D view unless you change the display setting.
 
 ## Direct to emitters
 
@@ -142,7 +142,7 @@ zones:
 
 ## Hydraulically separated systems
 
-Choose **Plant layout → Hydraulically separated (2D schematic)** to show separate source and distribution loops. In **Tanks**, pick the separator that matches your actual connections and enable a diverter-fed cylinder if installed. Tank probes are optional on each buffer layout.
+Choose **Plant layout → Hydraulically separated** to show separate source and distribution loops. With a heat-pump source (the default) the plant is drawn in 3D: the heat pump (split or monobloc) feeds the separator's source side, through the diverter and cylinder when hot water is enabled, and the distribution leaves its other side to the secondary pump, the optional mixing valve and the zone manifolds, as in the Buffered layout. **Show 2D** switches to the schematic. In **Tanks**, pick the separator that matches your actual connections and enable a diverter-fed cylinder if installed. Tank probes are optional on each buffer layout.
 
 | Tank setting | Connections shown |
 | --- | --- |
@@ -150,6 +150,8 @@ Choose **Plant layout → Hydraulically separated (2D schematic)** to show separ
 | Two-pipe buffer (`separator: buffer_2`) | The source and distribution share both a supply tee and a return tee. |
 | Three-pipe buffer (`separator: buffer_3`) | The supply is shared at a tee. The source and distribution returns connect separately to the lower tank. |
 | Low-loss header (`separator: header`) | Source and distribution connections are on separate sides of the header. Tank temperatures are omitted. |
+
+In 3D the two-pipe buffer's tees sit beside its distribution tappings, where the source supply and return join the distribution pipes; the three-pipe buffer shares the supply tee and takes the source return on its own lower tapping. Source pipes animate with the source (primary) pump and stop while the diverter charges the cylinder; distribution pipes animate with the distribution pumps, whether or not the heat pump runs.
 
 The diagram shows connections. Pump status can indicate activity on each side, while actual flow direction and heat transfer through the tank remain unspecified. See [Caleffi’s buffer tank piping diagrams](https://www.caleffi.com/en-us/blog/design-details-air-water-heat-pump) for visual references.
 
@@ -176,7 +178,7 @@ zones:
 
 ## Boiler and parallel hybrid
 
-Choose **Plant layout → Hydraulically separated**, then choose **Boiler** or **Parallel hybrid** under **Heat source**. This 2D layout shows a boiler feeding the heating side of the separator. In a hybrid, both heat sources can be active, and the optional hot-water cylinder is on the heat-pump diverter branch. A boiler-only cylinder can use the configured boiler diverter. Systems that pipe the boiler and heat pump in series or use the boiler for hybrid hot-water production need a different schematic.
+Choose **Plant layout → Hydraulically separated**, then choose **Boiler** or **Parallel hybrid** under **Heat source**. These sources stay a 2D layout: it shows a boiler feeding the heating side of the separator. In a hybrid, both heat sources can be active, and the optional hot-water cylinder is on the heat-pump diverter branch. A boiler-only cylinder can use the configured boiler diverter. Systems that pipe the boiler and heat pump in series or use the boiler for hybrid hot-water production need a different schematic.
 
 Map a boiler running signal and an optional boiler circulator signal. Boiler supply, return, fuel energy (Wh or kWh) and electric power are optional. If the boiler is electric, map its electrical power and leave the fuel counter blank. The card reports these inputs separately. It exposes no equipment control actions.
 

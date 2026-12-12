@@ -109,6 +109,12 @@ const heatingOnlyConfig = {
   zones: directZones, circuits: { direct: DIRECT },
 };
 const heatingOnlyMonoblocConfig = { ...heatingOnlyConfig, unit: { kind: 'monobloc' } };
+/** Hydraulically separated, heat-pump source: each separator; the header without tank probes. */
+const separatedConfig = (separator: string, o: object = {}) => ({
+  ...heatingPlant, template: 'separated', separator, entities: heatingEntities,
+  zones: directZones, circuits: { direct: DIRECT }, ...o,
+});
+const { buffer_top: _bufTop, buffer_bottom: _bufBottom, ...headerEntities } = heatingEntities;
 /** Rows for the direct samples: no secondary pump, no buffer probes. */
 const directRows = (duty: string, power: string, heat: string, o: Partial<Record<string, string>> = {}, valves: string[] = ['off', 'on']): Row[] => [
   [E.duty, duty], [E.power, power, 'W'], [E.heat_output, heat, 'kW'], ['binary_sensor.primary_pump', o.pump ?? 'on'],
@@ -188,6 +194,18 @@ const SCENES: Record<string, Sample> = {
     pump('35'), climate(RAD, 'heating', '20.8')] },
   'heating only monobloc': { config: heatingOnlyMonoblocConfig, rows: [...plantRows('Heating', '1550', '36', '5.0'), ...common({}),
     ...ufhRows(['on', 'off']), pump('3'), climate(RAD, 'idle', '20.8')] },
+  'separated four-port': { config: separatedConfig('buffer'), rows: [...plantRows('Heating', '1550', '36', '5.0'), ...common({}),
+    ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
+  'separated two-pipe DHW': { config: separatedConfig('buffer_2', { dhw: { enabled: true, litres: 200 }, entities: E }),
+    rows: [...plantRows('DHW', '2400', '34', '6.1'), ...common({ flow: '47.8', ret: '43.9', dhwT: '44.8', dhwB: '41.2' }),
+      ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
+  'separated three-pipe monobloc': { config: separatedConfig('buffer_3', { unit: { kind: 'monobloc' } }),
+    rows: [...plantRows('Idle', '19', '36', '0'), ...common({ flow: '31.0', ret: '30.9' }), ...ufhRows(['off', 'on']),
+      pump('35'), climate(RAD, 'heating', '20.8')] },
+  'separated header': { config: separatedConfig('header', { entities: headerEntities, dhw: { enabled: true, litres: 200 } }),
+    rows: [...plantRows('Heating', '1550', '36', '5.0'), ...common({}), ...ufhRows(['on', 'off']), pump('3'), climate(RAD, 'idle', '20.8')] },
+  'separated boiler (2D)': { config: separatedConfig('buffer', { source: 'boiler' }),
+    rows: [...plantRows('Heating', '0', '36', '0'), ...common({}), ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
   'direct defrost': { config: directCylinderConfig, rows: directRows('Defrost', '1900', '0', { flow: '27.5', ret: '29.0', out: '-1.5', rad: 'idle' }) },
 };
 

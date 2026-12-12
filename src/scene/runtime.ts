@@ -1,6 +1,7 @@
 /**
  * The Three.js scene and its embedded component models.
- * Builds the Buffered or Direct plant (split or monobloc unit) from the GLB library, as plantParts() describes it,
+ * Builds the Buffered, Direct, Heating-only or Hydraulically separated plant (split or monobloc unit) from the GLB
+ * library, as plantParts() describes it,
  * and animates it from PlantState. Never rebuilds on state changes.
  */
 import * as THREE from 'three';
@@ -23,7 +24,8 @@ import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, tileLayo
 import { PIPE_R_ZONE, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLanes, zoneRoute,
   type DirectMain, type MixedMain } from './circuits';
 import { plantParts, primaryFlowOn } from './plant';
-import { INDOOR_CHIPS, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs, type Part, type PipeEnd } from './primary-routes';
+import { INDOOR_CHIPS, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
+  type Part, type PipeEnd } from './primary-routes';
 import { framedDistance } from './framing';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
@@ -235,6 +237,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const diverter = parts.diverter ? place('diverter_3way', PLACE.diverter.pos) : null;
   const dhw = parts.cylinder ? place('dhw_cylinder', PLACE.dhw.pos, 0, 'dhw') : null;
   const buffer = parts.buffer ? place('buffer_tank', PLACE.buffer.pos, 0, 'buffer') : null;
+  const header = parts.header ? place('low_loss_header', PLACE.header.pos, PLACE.header.rotY) : null;
   const volumiser = parts.volumiser ? place('volumiser', PLACE.volumiser.pos, PLACE.volumiser.rotY) : null;
   const mixer = inUse.mixed ? place('mixing_valve', PLACE.mixer.pos) : null;
   const circ = inUse.mixed ? instance('circulator', PLACE.circulator.pos, 'circulator') : null;
@@ -428,9 +431,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // Primary pipes: exactly the ones the plant lists, in its build order (see primary-routes.ts for the ends).
   const partObj: Record<Part, THREE.Object3D | null> = {
-    unit: odu, hydro, diverter, dhw, buffer, volumiser, manifold: (primaryM ?? mixedM)?.end ?? null,
+    unit: odu, hydro, diverter, dhw, buffer, header, volumiser, manifold: (primaryM ?? mixedM)?.end ?? null,
   };
-  const endOf = (e: PipeEnd) => ('part' in e ? portOf(partObj[e.part]!, e.port) : at(e.at, e.dir));
+  const endOf = (e: PipeEnd) => {
+    if (!('part' in e)) return at(e.at, e.dir);
+    const port = portOf(partObj[e.part]!, e.port);
+    // A tee on the pipe leaving a port: the branch leaves it in its own direction.
+    return 'offset' in e ? { p: port.p.add(v(e.offset)), d: v(e.dir).normalize() } : port;
+  };
   const KIND = { flow: [HOT, 0.032], return: [COLD, 0.032], ref_gas: [REF_GAS, 0.022], ref_liquid: [REF_LIQ, 0.017] } as const;
   const specs = primaryPipeSpecs(parts);
   for (const k of parts.primaryPipes) {
@@ -441,27 +449,43 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (s.route === 'monobloc_flow') tube(k, monoblocFlowRoute(from, to), color, style, r);
     else if (s.route === 'monobloc_return') tube(k, monoblocReturnRoute(from, to), color, style, r);
     else if (s.route === 'straight') tube(k, [from.p, to.p], color, style, r);
+    else if (s.route === 'behind') tube(k, behindRoute(from, to), color, style, r);
     else pipe(k, from, to, color, style, r, s.order, s.reverse ?? false);
+    // A brass tee body where a source pipe joins a distribution pipe (two- and three-pipe buffers).
+    for (const e of [s.from, s.to]) if ('offset' in e) teeFitting(endOf(e).p);
+  }
+  function teeFitting(p: THREE.Vector3) {
+    const g = new THREE.SphereGeometry(0.042, 16, 10);
+    const m = new THREE.MeshStandardMaterial({ color: 0xc8913f, metalness: 1, roughness: 0.32 });
+    const o = new THREE.Mesh(g, m);
+    o.position.copy(p);
+    o.castShadow = true;
+    scene.add(o);
+    disposables.push(g, m);
   }
   // expansion vessel: scenery drop pipe into the primary return (never shows flow)
   pipe('expansion', portOf(loaded['expansion_vessel'], 'port_in'), at(PLACE.expansionTee, [0, 1, 0]), COLD, 'glass', 0.02, ['y', 'z', 'x']);
   // secondary: buffer flow → mixer inlet; return bypass → mixer 2nd inlet; mixed water → Wilo (bottom in, top out) → manifold
-  // (only called for the circuits plantParts() lists — Buffered plants only — so their parts exist)
+  // (only called for the circuits plantParts() lists — plants with a buffer or header — so their parts exist)
+  // Hydraulically separated: the distribution leaves the separator's +X side (buffer tappings or header ports).
+  const dist = distributionPorts(parts);
+  const distFrom = () => portOf((dist.part === 'header' ? header : buffer)!, dist.flow);
+  const distBack = () => portOf((dist.part === 'header' ? header : buffer)!, dist.ret);
   const MIXED_MAINS: Record<MixedMain, () => void> = {
-    sec_to_mixer: () => pipe('sec_to_mixer', portOf(buffer!, 'port_sec_flow'), portOf(mixer!, 'port_in'), WARM),
+    sec_to_mixer: () => pipe('sec_to_mixer', distFrom(), portOf(mixer!, 'port_in'), WARM),
     mixer_to_pump: () => pipe('mixer_to_pump', portOf(mixer!, 'port_a'), portOf(circ!, 'port_in'), WARM, 'glass', 0.032, ['y', 'x', 'z']),
     pump_to_manifold: () => pipe('pump_to_manifold', portOf(circ!, 'port_out'), portOf(mixedM!.end, 'port_flow_in'), WARM),
-    sec_return: () => pipe('sec_return', portOf(mixedM!.end, 'port_return_out'), portOf(buffer!, 'port_sec_return'), COOL),
+    sec_return: () => pipe('sec_return', portOf(mixedM!.end, 'port_return_out'), distBack(), COOL),
     mixer_bypass: () => pipe('mixer_bypass', portOf(mixer!, 'port_b'), at(PLACE.bypassTee, [0, 1, 0]), COOL, 'glass', 0.026, ['y', 'z', 'x']),
   };
   // direct (unmixed) circuit: tee off the secondary flow (or the buffer itself) → its own pump → its own manifold;
   // the return tees into the secondary return behind the mixed manifold (or goes straight back to the buffer).
   const DIRECT_MAINS: Record<DirectMain, () => void> = {
-    direct_flow: () => tube('direct_flow', directFlowRoute(portOf(buffer!, 'port_sec_flow').p, inUse.mixed, portOf(directPump!, 'port_in').p), WARM),
+    direct_flow: () => tube('direct_flow', directFlowRoute(distFrom().p, inUse.mixed, portOf(directPump!, 'port_in').p), WARM),
     direct_pump_to_manifold: () => pipe('direct_pump_to_manifold', portOf(directPump!, 'port_out'), portOf(directM!.end, 'port_flow_in'), WARM),
     direct_return: () => (inUse.mixed
       ? tube('direct_return', directReturnRoute(portOf(directM!.end, 'port_return_out').p), COOL)
-      : pipe('direct_return', portOf(directM!.end, 'port_return_out'), portOf(buffer!, 'port_sec_return'), COOL)),
+      : pipe('direct_return', portOf(directM!.end, 'port_return_out'), distBack(), COOL)),
   };
   mains.mixed.forEach((k) => MIXED_MAINS[k]());
   mains.direct.forEach((k) => DIRECT_MAINS[k]());

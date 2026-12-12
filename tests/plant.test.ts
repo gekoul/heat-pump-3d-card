@@ -1,6 +1,7 @@
 import { plantParts, primaryFlowOn } from '../src/scene/plant';
+import { circuitFlowOn } from '../src/scene/circuits';
 import { PLACE, ROOM, TILE, tileLayout } from '../src/scene/layout-t1';
-import type { Circuit } from '../src/config';
+import { SEPARATORS, type Circuit, type Separator } from '../src/config';
 
 type Cfg = Parameters<typeof plantParts>[0];
 const z = (circuit: Circuit) => ({ name: 'Zone', circuit, type: 'radiator' as const });
@@ -131,6 +132,77 @@ describe('plant description', () => {
               for (const k of p.primaryPipes) expect(typeof on[k], `${template}/${kind}/${enabled}/${inline_volumiser}: ${k}`).toBe('boolean');
             }
           }
+  });
+  describe('hydraulically separated', () => {
+    const sep = (separator: Separator, o: Partial<Cfg> = {}) =>
+      plantParts(cfg({ template: 'separated', separator, dhw: { litres: 200, immersion: false, enabled: false }, ...o } as Partial<Cfg>));
+    const dhwOn = { dhw: { litres: 200, immersion: false, enabled: true } };
+    it('each_separator_builds_its_models', () => {
+      for (const separator of SEPARATORS)
+        for (const kind of ['split', 'monobloc'] as const)
+          for (const enabled of [false, true]) {
+            const zones = [z('mixed'), z('direct')];
+            const p = sep(separator, { unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, zones });
+            const tag = `${separator}/${kind}/${enabled}`;
+            expect(p.separator, tag).toBe(separator);
+            expect(p.header, tag).toBe(separator === 'header');
+            expect(p.buffer, tag).toBe(separator !== 'header');
+            expect(p.models.includes('low_loss_header'), tag).toBe(separator === 'header');
+            expect(p.models.includes('buffer_tank'), tag).toBe(separator !== 'header');
+            expect(p.cylinder && p.diverter, tag).toBe(enabled);
+            expect(p.models.includes('dhw_cylinder') && p.models.includes('diverter_3way'), tag).toBe(enabled);
+            expect(p.direct || p.volumiser, tag).toBe(false);
+            // the distribution side is the Buffered secondary: secondary pump, mixer, both circuits
+            expect(p.models, tag).toEqual(expect.arrayContaining(['circulator', 'mixing_valve', 'manifold_port', 'manifold_end', 'expansion_vessel']));
+            expect(p.mains, tag).toEqual(plantParts(cfg({ zones })).mains);
+            expect(p.ports, tag).toEqual(plantParts(cfg({ zones })).ports);
+            expect(p.primaryPipes, tag).toEqual([...(kind === 'split' ? ['ref_gas', 'ref_liquid'] : []), 'primary_flow',
+              ...(enabled ? ['to_separator', 'to_dhw', 'dhw_return'] : []), 'separator_return', 'primary_return']);
+          }
+    });
+    it('the_other_layouts_have_no_separator', () => {
+      for (const template of ['buffered', 'direct', 'heating_only'] as const) {
+        const p = plantParts(cfg({ template, separator: 'header' } as Partial<Cfg>));
+        expect(p.separator).toBeNull();
+        expect(p.header).toBe(false);
+        expect(p.models).not.toContain('low_loss_header');
+      }
+    });
+    it('source_pipes_follow_the_source_pump', () => {
+      for (const separator of SEPARATORS) {
+        const p = sep(separator);
+        const on = primaryFlowOn(p, st({ compressor: false, diverter: 'dhw' }));   // no diverter: always the heating route
+        expect(on.primary_flow && on.separator_return && on.primary_return, separator).toBe(true);
+        const off = primaryFlowOn(p, st({ primaryFlow: false }));
+        expect(off.primary_flow || off.separator_return || off.primary_return, separator).toBe(false);
+      }
+    });
+    it('diverter_on_hot_water_stops_the_separator_source_pipes', () => {
+      for (const separator of SEPARATORS) {
+        const p = sep(separator, dhwOn);
+        const dhw = primaryFlowOn(p, st({ diverter: 'dhw' }));
+        expect(dhw.to_separator || dhw.separator_return, separator).toBe(false);
+        expect(dhw.to_dhw && dhw.dhw_return && dhw.primary_flow, separator).toBe(true);
+        const heat = primaryFlowOn(p, st({ diverter: 'heating' }));
+        expect(heat.to_separator && heat.separator_return, separator).toBe(true);
+        expect(heat.to_dhw || heat.dhw_return, separator).toBe(false);
+      }
+    });
+    it('distribution_runs_independently_of_the_source', () => {
+      const p = sep('buffer_2', { zones: [z('mixed'), z('direct')] });
+      // the source idle, the distribution pumps running: only the mains move
+      const source = primaryFlowOn(p, st({ primaryFlow: false, compressor: false }));
+      const dist = circuitFlowOn({ secondaryFlow: true, directFlow: true });
+      expect(Object.values(source).some(Boolean)).toBe(false);
+      for (const k of [...p.mains.mixed, ...p.mains.direct]) expect(dist[k], k).toBe(true);
+      // and the other way round: the source charging, the distribution pumps off
+      const charging = primaryFlowOn(p, st());
+      expect(charging.primary_flow && charging.separator_return).toBe(true);
+      const idle = circuitFlowOn({ secondaryFlow: false, directFlow: false });
+      for (const k of [...p.mains.mixed, ...p.mains.direct]) expect(idle[k], k).toBe(false);
+      // the primary and distribution keys never overlap
+      for (const k of Object.keys(charging)) expect(k in dist, k).toBe(false);
+    });
   });
   it('refrigerant_follows_compressor', () => {
     const p = plantParts(cfg());

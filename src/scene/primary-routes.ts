@@ -9,16 +9,22 @@ import { PORT_LEAD, simplify, type Axis } from './pipes';
 import type { PlantParts, PrimaryPipe } from './plant';
 
 /** Scene parts a primary pipe can connect to. `unit` = the outdoor unit; `manifold` = the zone manifold's first end. */
-export type Part = 'unit' | 'hydro' | 'diverter' | 'dhw' | 'buffer' | 'volumiser' | 'manifold';
-/** A model port, or a fixed point with the direction a pipe leaves it in (for the end: the direction pointing out). */
-export type PipeEnd = { part: Part; port: string } | { at: V3; dir: V3 };
+export type Part = 'unit' | 'hydro' | 'diverter' | 'dhw' | 'buffer' | 'header' | 'volumiser' | 'manifold';
+/**
+ * A model port; a fixed point with the direction a pipe leaves it in (for the end: the direction pointing out); or a
+ * tee: a point `offset` from a model port (on the pipe leaving that port) with the direction the branch leaves it in.
+ */
+export type PipeEnd = { part: Part; port: string } | { at: V3; dir: V3 } | { part: Part; port: string; offset: V3; dir: V3 };
 
 export interface PrimaryPipeSpec {
   from: PipeEnd;
   to: PipeEnd;
   kind: 'flow' | 'return' | 'ref_gas' | 'ref_liquid';
-  /** Default: an orthogonal port-to-port route (`order`, see routePipe). `straight`: one leg, ends only. */
-  route?: 'monobloc_flow' | 'monobloc_return' | 'straight';
+  /**
+   * Default: an orthogonal port-to-port route (`order`, see routePipe). `straight`: one leg, ends only.
+   * `behind`: back behind the tanks first, along them, then forward into the end (see behindRoute).
+   */
+  route?: 'monobloc_flow' | 'monobloc_return' | 'straight' | 'behind';
   order?: Axis[];
   /** Water runs from `to` to `from`. */
   reverse?: boolean;
@@ -27,11 +33,43 @@ export interface PrimaryPipeSpec {
 const J = PLACE.returnJunction;
 const p = (part: Part, port: string): PipeEnd => ({ part, port });
 
+/**
+ * Two- and three-pipe buffers: the source loop tees into the distribution pipes right beside the buffer's +X
+ * tappings (on the straight lead out of the port, PORT_LEAD long), so source and distribution share the tank
+ * connection. The supply branch comes in from behind, the return branch drops out underneath.
+ */
+export const TEE_DX = 0.04;
+export const SUPPLY_TEE: PipeEnd = { part: 'buffer', port: 'port_sec_flow', offset: [TEE_DX, 0, 0], dir: [0, 0, -1] };
+export const RETURN_TEE: PipeEnd = { part: 'buffer', port: 'port_sec_return', offset: [TEE_DX, 0, 0], dir: [0, -1, 0] };
+
+/** The separator's source-side supply inlet and return outlet (template 'separated'). */
+export function separatorSource(parts: Pick<PlantParts, 'separator'>): { inlet: PipeEnd; outlet: PipeEnd } {
+  switch (parts.separator) {
+    case 'header': return { inlet: p('header', 'port_src_in'), outlet: p('header', 'port_src_out') };
+    // Two-pipe: shared supply tee and shared return tee (the tank has two connections).
+    case 'buffer_2': return { inlet: SUPPLY_TEE, outlet: RETURN_TEE };
+    // Three-pipe: shared supply tee; the source return has its own (lower) tank connection.
+    case 'buffer_3': return { inlet: SUPPLY_TEE, outlet: p('buffer', 'port_primary_out') };
+    // Four-port buffer (and the Buffered / Heating-only plants): every connection on the tank.
+    default: return { inlet: p('buffer', 'port_primary_in'), outlet: p('buffer', 'port_primary_out') };
+  }
+}
+
+/** Where the distribution (secondary) circuits start and end: the buffer's +X tappings or the header's +X ports. */
+export function distributionPorts(parts: Pick<PlantParts, 'header'>): { part: 'buffer' | 'header'; flow: string; ret: string } {
+  return parts.header
+    ? { part: 'header', flow: 'port_dist_out', ret: 'port_dist_in' }
+    : { part: 'buffer', flow: 'port_sec_flow', ret: 'port_sec_return' };
+}
+
 export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe, PrimaryPipeSpec>> {
   const mono = parts.monobloc;
   const manifoldIn = p('manifold', 'port_flow_in');
-  // Without a diverter the flow goes straight to the heating side: the buffer (heating only) or the manifold (direct).
-  const flowTo = parts.diverter ? p('diverter', 'port_in') : parts.buffer ? p('buffer', 'port_primary_in') : manifoldIn;
+  const sep = separatorSource(parts);
+  // Without a diverter the flow goes straight to the heating side: the separator (separated), the buffer (heating
+  // only) or the manifold (direct).
+  const flowTo = parts.diverter ? p('diverter', 'port_in') : parts.separator ? sep.inlet
+    : parts.buffer ? p('buffer', 'port_primary_in') : manifoldIn;
   const all: Record<PrimaryPipe, PrimaryPipeSpec> = {
     // Refrigerant pair: back along the garden first, then along the back wall, then up — keeps the floor clear.
     // Heating: hot gas flows outdoor unit → hydro (condenser); liquid returns hydro → outdoor unit.
@@ -48,6 +86,17 @@ export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe,
     buffer_return: { from: p('buffer', 'port_primary_out'), to: { at: J, dir: [0, 0, 1] }, kind: 'return' },
     emitters_return: { from: p('manifold', 'port_return_out'), to: parts.volumiser ? p('volumiser', 'port_in') : { at: J, dir: [1, 0, 0] }, kind: 'return' },
     volumiser_out: { from: p('volumiser', 'port_out'), to: { at: J, dir: [1, 0, 0] }, kind: 'return', route: 'straight' },
+    // Separated: the diverter's heating port feeds the separator's source inlet. The supply tee of a two-/three-pipe
+    // buffer sits on the tank's far (+X) side: reach it behind the tank, clear of its top.
+    to_separator: 'offset' in sep.inlet
+      ? { from: p('diverter', 'port_a'), to: sep.inlet, kind: 'flow', route: 'behind' }
+      : { from: p('diverter', 'port_a'), to: sep.inlet, kind: 'flow' },
+    // Source return: from the separator to the return junction. The two-pipe return tee drops to floor level first;
+    // the header's return goes back towards the wall first (under the diverter and cylinder pipes).
+    separator_return: {
+      from: sep.outlet, to: { at: J, dir: [0, 0, 1] }, kind: 'return',
+      ...(parts.separator === 'buffer_2' ? { order: ['y', 'z', 'x'] as Axis[] } : parts.header ? { order: ['z', 'x', 'y'] as Axis[] } : {}),
+    },
     primary_return: mono
       ? { from: { at: J, dir: [-1, 0, 0] }, to: p('unit', 'port_return_in'), kind: 'return', route: 'monobloc_return' }
       : { from: { at: J, dir: [-1, 0, 0] }, to: p('hydro', 'port_return_in'), kind: 'return' },
@@ -89,6 +138,21 @@ export function monoblocReturnRoute(from: Port, unit: Port): Vector3[] {
   const F = from.p;
   const P = (x: number, y: number, z: number) => new Vector3(x, y, z);
   return simplify([F.clone(), P(IN_X, F.y, F.z), P(IN_X, R.y, F.z), P(IN_X, R.y, R.z), R, unit.p.clone()]);
+}
+
+/** The `behind` route's run along the back: behind the tanks (buffer back face z -2.15), in line with the return junction. */
+export const BEHIND_Z = PLACE.returnJunction[2];
+
+/**
+ * Out of `from` along its lead → back to BEHIND_Z → along X at the lead's height → up/down to the end's height →
+ * forward into the end along its lead (`to.d` points out of the end). Keeps a pipe from the diverter clear of the
+ * buffer top on its way to a tee on the buffer's far side.
+ */
+export function behindRoute(from: Port, to: Port): Vector3[] {
+  const A = from.p.clone().addScaledVector(from.d, PORT_LEAD);
+  const L = to.p.clone().addScaledVector(to.d, PORT_LEAD);
+  const P = (x: number, y: number, z: number) => new Vector3(x, y, z);
+  return simplify([from.p.clone(), A, P(A.x, A.y, BEHIND_Z), P(L.x, A.y, BEHIND_Z), P(L.x, L.y, BEHIND_Z), L, to.p.clone()]);
 }
 
 /**

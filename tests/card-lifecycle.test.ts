@@ -189,14 +189,55 @@ describe('card lifecycle', () => {
     card.remove();
   });
 
-  it('separated_stays_2d', async () => {
+  it('separated_heat_pump_mounts_the_3d_engine', async () => {
+    for (const separator of ['buffer', 'buffer_2', 'buffer_3', 'header']) {
+      createEngine.mockReset();
+      createEngine.mockImplementation(async () => fakeEngine());
+      const card = document.createElement('heat-pump-3d-card') as Card;
+      card.setConfig({ template: 'separated', separator, entities: { power: 'sensor.p' } });
+      document.body.appendChild(card);
+      await settle();
+      expect(createEngine, separator).toHaveBeenCalledTimes(1);
+      expect(card.shadowRoot?.querySelector('.stage')).not.toBeNull();
+      expect(card.shadowRoot?.querySelector('.schematic')).toBeNull();
+      card.remove();
+    }
+  });
+
+  it('separated_boiler_and_hybrid_stay_2d', async () => {
+    for (const source of ['boiler', 'hybrid']) {
+      const card = document.createElement('heat-pump-3d-card') as Card;
+      card.setConfig({ template: 'separated', source, entities: { power: 'sensor.p' } });
+      document.body.appendChild(card);
+      await settle();
+      expect(createEngine, source).not.toHaveBeenCalled();
+      expect(card.shadowRoot?.querySelector('.stage')).toBeNull();
+      expect(card.shadowRoot?.querySelector('.schematic')?.getAttribute('aria-label')).toBe('Hydraulically separated system');
+      card.remove();
+    }
+  });
+
+  it('separated_show_2d_and_fallback_render_the_separated_schematic', async () => {
+    createEngine.mockResolvedValue(fakeEngine());
     const card = document.createElement('heat-pump-3d-card') as Card;
-    card.setConfig({ template: 'separated', entities: { power: 'sensor.p' } });
+    card.setConfig({ template: 'separated', separator: 'buffer_3', entities: { power: 'sensor.p' } });
     document.body.appendChild(card);
     await settle();
-    expect(createEngine).not.toHaveBeenCalled();
+    const show2d = [...card.shadowRoot!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Show 2D')!;
+    show2d.click();
+    await settle();
     expect(card.shadowRoot?.querySelector('.schematic')?.getAttribute('aria-label')).toBe('Hydraulically separated system');
+    expect(card.shadowRoot?.querySelector('.separator-diagram')?.getAttribute('aria-label')).toContain('Three-pipe buffer');
     card.remove();
+
+    createEngine.mockReset();
+    createEngine.mockRejectedValue(new Error('no webgl'));
+    const failed = document.createElement('heat-pump-3d-card') as Card;
+    failed.setConfig({ template: 'separated', separator: 'header', entities: { power: 'sensor.p' } });
+    document.body.appendChild(failed);
+    await settle();
+    expect(failed.shadowRoot?.querySelector('.schematic')?.getAttribute('aria-label')).toBe('Hydraulically separated system');
+    failed.remove();
   });
 
   it('direct_card_size_is_8', () => {
@@ -204,6 +245,8 @@ describe('card lifecycle', () => {
     card.setConfig({ template: 'direct' });
     expect(card.getCardSize()).toBe(8);
     card.setConfig({ template: 'separated' });
+    expect(card.getCardSize()).toBe(8);
+    card.setConfig({ template: 'separated', source: 'boiler' });
     expect(card.getCardSize()).toBe(5);
   });
 

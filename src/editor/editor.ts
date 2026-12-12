@@ -338,6 +338,7 @@ export class HeatPump3dCardEditor extends LitElement {
     return html`<div class="field">Heat source
       ${this._segment(HEAT_SOURCES, { heat_pump: 'Heat pump', boiler: 'Boiler', hybrid: 'Parallel hybrid' }, source,
         (value) => this.updateConfig(['source'], value))}
+      ${source === 'heat_pump' ? nothing : html`<p class="hint">Boiler and hybrid plants are shown as a 2D schematic; a heat-pump source is drawn in 3D.</p>`}
       ${source === 'hybrid' ? html`<p class="hint">The boiler feeds the space-heating loop alongside the heat pump. The optional cylinder is on the heat-pump branch.</p>` : nothing}
     </div>
     ${source === 'heat_pump' ? nothing : this._sections(BOILER_FIELDS)}`;

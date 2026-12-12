@@ -260,3 +260,10 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
 /** Direct/heating-only layouts have one primary route unless a cylinder adds a second. */
 export const hasSinglePrimaryRoute = (cfg: Pick<HeatPumpCardConfig, 'template' | 'dhw'>) =>
   cfg.template !== 'buffered' && !cfg.dhw.enabled;
+
+/**
+ * Configs the card draws only as the 2D schematic: a hydraulically separated plant whose source is a boiler or a
+ * hybrid. Separated plants with a heat-pump source (the default) are drawn in 3D, with the schematic as Show 2D.
+ */
+export const isSchematicOnly = (cfg: Pick<HeatPumpCardConfig, 'template' | 'source'>) =>
+  isSchematicTemplate(cfg.template) && cfg.source !== 'heat_pump';
