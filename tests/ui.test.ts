@@ -73,6 +73,47 @@ describe('ui', () => {
     hud.remove();
   });
 
+  describe('engineer rows follow the plant parts', () => {
+    type Hud = HTMLElement & { state: PlantState; engineer: boolean; parts?: { buffer: boolean; cylinder: boolean }; updateComplete: Promise<unknown> };
+    const rowsFor = async (parts?: { buffer: boolean; cylinder: boolean }) => {
+      const hud = document.createElement('hp3d-hud') as Hud;
+      hud.state = STATE;
+      hud.engineer = true;
+      if (parts) hud.parts = parts;
+      document.body.appendChild(hud);
+      await hud.updateComplete;
+      const labels = [...hud.shadowRoot!.querySelectorAll('.row b')].map((b) => b.textContent);
+      hud.remove();
+      return labels;
+    };
+    it('direct_without_cylinder_hides_both', async () => {
+      const l = await rowsFor({ buffer: false, cylinder: false });
+      expect(l).not.toContain('buffer bottom');
+      expect(l).not.toContain('cylinder bottom');
+    });
+    it('direct_with_cylinder_shows_cylinder_only', async () => {
+      const l = await rowsFor({ buffer: false, cylinder: true });
+      expect(l).toContain('cylinder bottom');
+      expect(l).not.toContain('buffer bottom');
+    });
+    it('buffered_unchanged', async () => {
+      for (const parts of [undefined, { buffer: true, cylinder: true }]) {
+        const l = await rowsFor(parts);
+        expect(l).toContain('cylinder bottom');
+        expect(l).toContain('buffer bottom');
+      }
+    });
+    it('card_passes_plant_parts_to_hud', async () => {
+      const card = document.createElement('heat-pump-3d-card') as HTMLElement & { setConfig(c: unknown): void };
+      card.setConfig({ template: 'direct', entities: { power: 'sensor.p' } });
+      document.body.appendChild(card);
+      await settle();
+      const hud = card.shadowRoot!.querySelector('hp3d-hud') as Hud;
+      expect(hud.parts).toMatchObject({ buffer: false, cylinder: false });
+      card.remove();
+    });
+  });
+
   it('hud_shows_dash_for_null', async () => {
     const hud = document.createElement('hp3d-hud') as HTMLElement & { state: PlantState; updateComplete: Promise<unknown> };
     hud.state = STATE;

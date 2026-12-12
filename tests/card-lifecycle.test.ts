@@ -176,6 +176,19 @@ describe('card lifecycle', () => {
     card.remove();
   });
 
+  it('direct_show_2d_renders_the_direct_schematic', async () => {
+    createEngine.mockResolvedValue(fakeEngine());
+    const card = document.createElement('heat-pump-3d-card') as Card;
+    card.setConfig({ template: 'direct', entities: { power: 'sensor.p' } });
+    document.body.appendChild(card);
+    await settle();
+    const show2d = [...card.shadowRoot!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Show 2D')!;
+    show2d.click();
+    await settle();
+    expect(card.shadowRoot?.querySelector('.schematic')?.getAttribute('aria-label')).toBe('Direct system pipework');
+    card.remove();
+  });
+
   it('separated_stays_2d', async () => {
     const card = document.createElement('heat-pump-3d-card') as Card;
     card.setConfig({ template: 'separated', entities: { power: 'sensor.p' } });

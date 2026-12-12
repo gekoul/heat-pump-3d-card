@@ -5,8 +5,10 @@ import { formatCop, formatHeat, heatKpi, formatPower, formatTemp, MODE_LABEL } f
 
 /** Overlay: three headline numbers, the mode pill and (optionally) the engineer panel. */
 export class Hp3dHud extends LitElement {
-  static properties = { state: { attribute: false }, engineer: { type: Boolean } };
+  static properties = { state: { attribute: false }, engineer: { type: Boolean }, parts: { attribute: false } };
   state?: PlantState;
+  /** Which tanks the plant has (from plantParts); unset means both, as on a Buffered plant. */
+  parts?: { buffer: boolean; cylinder: boolean };
   engineer = false;
 
   static styles = css`
@@ -52,8 +54,8 @@ export class Hp3dHud extends LitElement {
         ${Object.entries(s.reasons).filter(([k]) => !['power', 'heat', 'cop', 'direct'].includes(k) && !k.startsWith('zone:'))
           .map(([k, v]) => html`<div class="row"><b>${k}</b><span>${v}</span></div>`)}
         <div class="row"><b>ΔT</b><span>${s.temps.flow !== null && s.temps.ret !== null ? `${(s.temps.flow - s.temps.ret).toFixed(1)} K` : 'no data'}</span></div>
-        <div class="row"><b>cylinder bottom</b><span>${formatTemp(s.temps.dhwBottom)}</span></div>
-        <div class="row"><b>buffer bottom</b><span>${formatTemp(s.temps.bufBottom)}</span></div>
+        ${this.parts?.cylinder === false ? nothing : html`<div class="row"><b>cylinder bottom</b><span>${formatTemp(s.temps.dhwBottom)}</span></div>`}
+        ${this.parts?.buffer === false ? nothing : html`<div class="row"><b>buffer bottom</b><span>${formatTemp(s.temps.bufBottom)}</span></div>`}
         ${s.reasons.direct !== undefined ? html`<div class="row"><b>unmixed circuit</b><span>${s.reasons.direct}</span></div>` : nothing}
         ${s.zones.map((z, i) => html`<div class="row"><b>${z.name}</b><span>${z.label} · ${s.reasons[`zone:${i}`] ?? ''}</span></div>`)}
       </div>` : nothing}

@@ -9,6 +9,7 @@ import { formatCop, formatPower, formatStat, formatTemp, MODE_LABEL } from './ui
 import { readText } from './state/read';
 import { fetchHistory, historyEntityIds, overviewStyles, renderOverview } from './ui/overview';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
+import { plantParts } from './scene/plant';
 import './ui/hud';
 import './editor/editor';
 
@@ -473,7 +474,7 @@ export class HeatPump3dCard extends LitElement {
     if (this._config && (this._error || this._showSchematic)) return this._statusView(this._config, true);
     return html`<ha-card>
       <div class="stage ${this._engineer ? 'eng' : ''}">
-        <${hudTag} .state=${this._state} ?engineer=${this._engineer}></${hudTag}>
+        <${hudTag} .state=${this._state} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer}></${hudTag}>
         ${this._config && !this._config.entities.power && !this._config.entities.flow_temp
           ? html`<div class="setup">Open the card editor and pick your heat pump's sensors to bring the plant room to life.</div>`
           : nothing}
