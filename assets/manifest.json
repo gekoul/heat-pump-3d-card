@@ -127,7 +127,7 @@
       "port_dist_in"
     ],
     "portAxis": "+Y",
-    "diameter": 0.1
+    "diameter": 0.14
   },
   "manifold_end": {
     "nodes": [

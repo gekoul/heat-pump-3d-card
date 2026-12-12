@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { plantParts, primaryFlowOn } from '../src/scene/plant';
-import { BEHIND_Z, INDOOR_CHIPS, RETURN_TEE, SUPPLY_TEE, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute,
+import { BEHIND_Z, INDOOR_CHIPS, SEPARATED_DIRECT_TEE_X, directTeeX, RETURN_TEE, SUPPLY_TEE, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute,
   primaryPipeSpecs, type Part, type PipeEnd } from '../src/scene/primary-routes';
 import { PLACE, ROOM, STATS_FLOOR } from '../src/scene/layout-t1';
 import { SEPARATORS, type Circuit } from '../src/config';
@@ -149,7 +149,7 @@ describe('hydraulically separated pipe specs', () => {
   it('two_pipe_buffer_tees_into_both_distribution_pipes', () => {
     const s = sep('buffer_2');
     expect(s.primary_flow!.to).toEqual(SUPPLY_TEE);
-    expect(s.separator_return).toEqual({ from: RETURN_TEE, to: { at: J, dir: [0, 0, 1] }, kind: 'return', order: ['y', 'z', 'x'] });
+    expect(s.separator_return).toEqual({ from: RETURN_TEE, to: { at: J, dir: [0, 0, 1] }, kind: 'return', order: ['z', 'x', 'y'] });
     expect(SUPPLY_TEE).toMatchObject({ part: 'buffer', port: 'port_sec_flow' });
     expect(RETURN_TEE).toMatchObject({ part: 'buffer', port: 'port_sec_return' });
     // the diverter reaches the supply tee behind the tank
@@ -170,7 +170,41 @@ describe('hydraulically separated pipe specs', () => {
       expect(dz).toBe(0);
       expect(dx).toBeGreaterThan(0.02);       // clear of the stub's union
       expect(dx).toBeLessThan(0.08);          // before the pipe's first bend (PORT_LEAD)
+      expect(t.dir).toEqual([0, 0, -1]);      // both branches leave towards the back wall
     }
+  });
+  it('shared_supply_tee_is_clear_of_the_unmixed_riser', () => {
+    const tipX = 1.47; // buffer at PLACE.buffer.pos[0] + Ø800 tank radius 0.4 + 0.07 stub
+    if (!('offset' in SUPPLY_TEE)) throw new Error('not a tee');
+    for (const separator of ['buffer_2', 'buffer_3']) {
+      for (const litres of [100, 200, 500]) {
+        const parts = plantParts(cfg({ template: 'separated', separator, buffer: { litres }, zones: [z('mixed'), z('direct')] } as Partial<Cfg>));
+        const teeX = tipX + SUPPLY_TEE.offset[0];
+        expect(directTeeX(parts) - teeX, `${separator} ${litres} L`).toBeGreaterThanOrEqual(0.2);
+        expect(directTeeX(parts)).toBe(SEPARATED_DIRECT_TEE_X);
+        // still on the secondary flow pipe, short of the mixer's inlet lead (mixer x - 0.07 - PORT_LEAD)
+        expect(directTeeX(parts)).toBeLessThan(PLACE.mixer.pos[0] - 0.07);
+      }
+    }
+  });
+  it('two_pipe_return_runs_back_at_the_tapping_height_for_any_litres', () => {
+    // no fixed drop: the return leaves towards the wall first (z, x, y), so the run is clean for 100 L as for 500 L
+    expect(sep('buffer_2').separator_return!.order).toEqual(['z', 'x', 'y']);
+    expect((RETURN_TEE as { dir: number[] }).dir).toEqual([0, 0, -1]);
+  });
+  it('other_layouts_keep_their_pipe_specs_and_riser_position', () => {
+    for (const c of [...COMBOS, ...SEPARATED.filter((c) => c.separator === 'buffer' || c.separator === 'header')]) {
+      const p = plantParts(c);
+      expect(directTeeX(p)).toBe(PLACE.direct.tee[0]);
+      for (const sp of Object.values(primaryPipeSpecs(p))) {
+        for (const e of [sp!.from, sp!.to]) expect('offset' in e).toBe(false);
+        if (sp!.route === 'behind') throw new Error('unexpected behind route');
+      }
+    }
+    // four-port and header returns / the buffered return are unchanged
+    expect(sep('buffer').separator_return).toEqual({ from: { part: 'buffer', port: 'port_primary_out' }, to: { at: J, dir: [0, 0, 1] }, kind: 'return' });
+    expect(sep('header').separator_return).toMatchObject({ order: ['z', 'x', 'y'] });
+    expect(primaryPipeSpecs(plantParts(cfg())).buffer_return).toEqual({ from: { part: 'buffer', port: 'port_primary_out' }, to: { at: J, dir: [0, 0, 1] }, kind: 'return' });
   });
   it('header_has_source_ports_on_one_side_and_distribution_on_the_other', () => {
     const s = sep('header');

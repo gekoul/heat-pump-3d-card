@@ -114,7 +114,9 @@ const separatedConfig = (separator: string, o: object = {}) => ({
   ...heatingPlant, template: 'separated', separator, entities: heatingEntities,
   zones: directZones, circuits: { direct: DIRECT }, ...o,
 });
-const { buffer_top: _bufTop, buffer_bottom: _bufBottom, ...headerEntities } = heatingEntities;
+const { buffer_top: _bufTop, buffer_bottom: _bufBottom, ...headerNoBuffer } = heatingEntities;
+/** The header sample keeps its cylinder: hot-water sensors back in. */
+const headerEntities = { ...headerNoBuffer, dhw_top: E.dhw_top, dhw_bottom: E.dhw_bottom };
 /** Rows for the direct samples: no secondary pump, no buffer probes. */
 const directRows = (duty: string, power: string, heat: string, o: Partial<Record<string, string>> = {}, valves: string[] = ['off', 'on']): Row[] => [
   [E.duty, duty], [E.power, power, 'W'], [E.heat_output, heat, 'kW'], ['binary_sensor.primary_pump', o.pump ?? 'on'],
