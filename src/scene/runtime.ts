@@ -25,7 +25,7 @@ import { PIPE_R_ZONE, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLan
   type DirectMain, type MixedMain } from './circuits';
 import { plantParts, primaryFlowOn } from './plant';
 import { INDOOR_CHIPS, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
-  type Part, type PipeEnd } from './primary-routes';
+  directTeeX, type Part, type PipeEnd } from './primary-routes';
 import { framedDistance } from './framing';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
@@ -481,7 +481,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // direct (unmixed) circuit: tee off the secondary flow (or the buffer itself) → its own pump → its own manifold;
   // the return tees into the secondary return behind the mixed manifold (or goes straight back to the buffer).
   const DIRECT_MAINS: Record<DirectMain, () => void> = {
-    direct_flow: () => tube('direct_flow', directFlowRoute(distFrom().p, inUse.mixed, portOf(directPump!, 'port_in').p), WARM),
+    direct_flow: () => tube('direct_flow', directFlowRoute(distFrom().p, inUse.mixed, portOf(directPump!, 'port_in').p, directTeeX(parts)), WARM),
     direct_pump_to_manifold: () => pipe('direct_pump_to_manifold', portOf(directPump!, 'port_out'), portOf(directM!.end, 'port_flow_in'), WARM),
     direct_return: () => (inUse.mixed
       ? tube('direct_return', directReturnRoute(portOf(directM!.end, 'port_return_out').p), COOL)

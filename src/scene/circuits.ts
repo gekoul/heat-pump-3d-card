@@ -105,8 +105,8 @@ const RISER_DX = 0.15;
  * Secondary flow → direct pump inlet (from below). `fromTee`: start on the secondary flow pipe at the tee
  * (mixed circuit present); otherwise start at the buffer's `port_sec_flow` (`start`).
  */
-export function directFlowRoute(start: Vector3, fromTee: boolean, pumpIn: Vector3): Vector3[] {
-  const tx = PLACE.direct.tee[0], pz = PLACE.direct.pump[2], rx = PLACE.direct.pump[0] - RISER_DX, low = pumpIn.y - PORT_LEAD;
+export function directFlowRoute(start: Vector3, fromTee: boolean, pumpIn: Vector3, teeX: number = PLACE.direct.tee[0]): Vector3[] {
+  const tx = teeX, pz = PLACE.direct.pump[2], rx = PLACE.direct.pump[0] - RISER_DX, low = pumpIn.y - PORT_LEAD;
   const P = (x: number, y: number, z: number) => new Vector3(x, y, z);
   const tee = P(tx, start.y, start.z);
   return simplify([fromTee ? tee : start.clone(), tee, P(tx, start.y, pz), P(rx, start.y, pz), P(rx, low, pz), P(pumpIn.x, low, pz), pumpIn.clone()]);

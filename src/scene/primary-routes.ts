@@ -36,11 +36,19 @@ const p = (part: Part, port: string): PipeEnd => ({ part, port });
 /**
  * Two- and three-pipe buffers: the source loop tees into the distribution pipes right beside the buffer's +X
  * tappings (on the straight lead out of the port, PORT_LEAD long), so source and distribution share the tank
- * connection. The supply branch comes in from behind, the return branch drops out underneath.
+ * connection. Both branches leave towards the back wall (-Z): the supply at mixer height, the return at the tank's low
+ * tapping (its height follows the buffer litres, so the return runs back at that height instead of dropping to a fixed
+ * level). The tees sit close to the tank so the unmixed circuit's riser (`directTeeX`) stays clear of them.
  */
-export const TEE_DX = 0.04;
+export const TEE_DX = 0.03;
 export const SUPPLY_TEE: PipeEnd = { part: 'buffer', port: 'port_sec_flow', offset: [TEE_DX, 0, 0], dir: [0, 0, -1] };
-export const RETURN_TEE: PipeEnd = { part: 'buffer', port: 'port_sec_return', offset: [TEE_DX, 0, 0], dir: [0, -1, 0] };
+export const RETURN_TEE: PipeEnd = { part: 'buffer', port: 'port_sec_return', offset: [TEE_DX, 0, 0], dir: [0, 0, -1] };
+
+/** Where the unmixed circuit's flow tee/riser sits on the secondary flow pipe: default, or further out for 2-/3-pipe buffers. */
+export const SEPARATED_DIRECT_TEE_X = 1.71;
+export function directTeeX(parts: Pick<PlantParts, 'separator'>): number {
+  return parts.separator === 'buffer_2' || parts.separator === 'buffer_3' ? SEPARATED_DIRECT_TEE_X : PLACE.direct.tee[0];
+}
 
 /** The separator's source-side supply inlet and return outlet (template 'separated'). */
 export function separatorSource(parts: Pick<PlantParts, 'separator'>): { inlet: PipeEnd; outlet: PipeEnd } {
@@ -91,11 +99,11 @@ export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe,
     to_separator: 'offset' in sep.inlet
       ? { from: p('diverter', 'port_a'), to: sep.inlet, kind: 'flow', route: 'behind' }
       : { from: p('diverter', 'port_a'), to: sep.inlet, kind: 'flow' },
-    // Source return: from the separator to the return junction. The two-pipe return tee drops to floor level first;
-    // the header's return goes back towards the wall first (under the diverter and cylinder pipes).
+    // Source return: from the separator to the return junction. The two-pipe return tee and the header's return go
+    // back towards the wall first (behind the tank, under the diverter and cylinder pipes).
     separator_return: {
       from: sep.outlet, to: { at: J, dir: [0, 0, 1] }, kind: 'return',
-      ...(parts.separator === 'buffer_2' ? { order: ['y', 'z', 'x'] as Axis[] } : parts.header ? { order: ['z', 'x', 'y'] as Axis[] } : {}),
+      ...(parts.separator === 'buffer_2' || parts.header ? { order: ['z', 'x', 'y'] as Axis[] } : {}),
     },
     primary_return: mono
       ? { from: { at: J, dir: [-1, 0, 0] }, to: p('unit', 'port_return_in'), kind: 'return', route: 'monobloc_return' }
