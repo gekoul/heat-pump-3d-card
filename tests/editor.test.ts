@@ -454,6 +454,9 @@ it('shows parallel boiler and heat-pump activity beside distinct hot-water routi
   ].map(([entity_id, state]) => [entity_id, { entity_id, state, attributes: {} }])) };
   document.body.appendChild(card);
   await card.updateComplete;
+  // a hybrid is drawn in 3D: Show 2D opens the schematic
+  [...card.shadowRoot!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Show 2D')?.click();
+  await card.updateComplete;
   const text = card.shadowRoot?.querySelector('.schematic')?.textContent?.replace(/\s+/g, ' ');
   expect(text).toContain('Parallel boiler on heating branch · Running');
   expect(text).toContain('Hot-water cylinder Heat-pump branch');
@@ -484,15 +487,16 @@ describe('hydraulically separated layout editor', () => {
     expect(labels).toContain('"label":"Hydraulically separated"');
     expect(labels).not.toContain('2D schematic');
   });
-  it('notes_that_boiler_and_hybrid_sources_stay_2d', async () => {
-    for (const source of ['boiler', 'hybrid']) {
+  it('describes_boiler_and_hybrid_sources_without_a_2d_only_note', async () => {
+    for (const source of ['boiler', 'hybrid', 'heat_pump']) {
       const ed = await mountEditor({ template: 'separated', source });
-      expect(ed.shadowRoot!.textContent, source).toContain('Boiler and hybrid plants are shown as a 2D schematic');
+      const text = ed.shadowRoot!.textContent!;
+      expect(text, source).not.toContain('2D schematic');
+      expect(text, source).not.toMatch(/stay 2D|shown as a 2D/);
+      if (source === 'boiler') expect(text).toContain('The wall-hung boiler feeds the separator');
+      if (source === 'hybrid') expect(text).toContain('The optional cylinder is on the heat-pump branch');
       ed.remove();
     }
-    const hp = await mountEditor({ template: 'separated' });
-    expect(hp.shadowRoot!.textContent).not.toContain('2D schematic');
-    hp.remove();
   });
 });
 

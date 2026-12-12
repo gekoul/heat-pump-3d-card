@@ -2,7 +2,7 @@ import { LitElement, css, nothing } from 'lit';
 import { html, unsafeStatic } from 'lit/static-html.js';
 import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HUD_TAG } from './identity';
 import type { HomeAssistant } from './types';
-import { COP_PERIOD_LABELS, isSchematicOnly, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
+import { COP_PERIOD_LABELS, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatStat, formatTemp, MODE_LABEL } from './ui/format';
@@ -107,6 +107,7 @@ export class HeatPump3dCard extends LitElement {
       color: #f2f5fb; font: 600 12px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
     .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7f8aa3; font-weight: 500; }
     .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
+    .stage .chip.pair b { display: block; } .stage .chip.pair b.hot { color: #ffb27a; } .stage .chip.pair b.cold { color: #8cc8ff; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
     /* Narrow cards (phones): value-only chips, no secondary chips, and the button row wrapped below the KPIs. */
     @container (max-width: 520px) {
@@ -153,7 +154,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   getCardSize(): number {
-    return this._config?.view === 'status' ? 3 : this._config && isSchematicOnly(this._config) ? 5 : 8;
+    return this._config?.view === 'status' ? 3 : 8;
   }
 
   /** HA visual editor. */
@@ -206,7 +207,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   private async _maybeMount(): Promise<void> {
-    if (this._engine || this._mounting || this._error || this._showSchematic || !this.isConnected || !this._config || this._config.view === 'status' || isSchematicOnly(this._config)) return;
+    if (this._engine || this._mounting || this._error || this._showSchematic || !this.isConnected || !this._config || this._config.view === 'status') return;
     const host = this.renderRoot.querySelector<HTMLElement>('.stage');
     if (!host) return;
     this._mounting = true;
@@ -248,6 +249,7 @@ export class HeatPump3dCard extends LitElement {
     const zone = /^zone_(\d+)$/.exec(role);
     const ROLE_ENTITY: Record<string, string | undefined> = {
       outdoor: e.outdoor_temp, dhw: e.dhw_top, buffer: e.buffer_top, hydro: e.flow_temp, circulator: e.secondary_pump_power,
+      boiler: e.boiler_running ?? e.boiler_supply,
     };
     const z = zone ? this._config?.zones[Number(zone[1])] : undefined;
     const entityId = zone ? z?.control ?? z?.temperature : ROLE_ENTITY[role];
@@ -476,16 +478,24 @@ export class HeatPump3dCard extends LitElement {
     </section></ha-card>`;
   }
 
+  /** Shown over the 3D stage until the plant's main readings are mapped (the boiler's on a boiler source). */
+  private _setupHint() {
+    const c = this._config;
+    if (!c) return nothing;
+    const e = c.entities;
+    if (c.source === 'boiler') return e.boiler_running || e.boiler_supply ? nothing
+      : html`<div class="setup">Open the card editor and pick your boiler's readings to bring the plant room to life.</div>`;
+    return e.power || e.flow_temp ? nothing
+      : html`<div class="setup">Open the card editor and pick your heat pump's sensors to bring the plant room to life.</div>`;
+  }
+
   render() {
     if (this._config?.view === 'status') return this._statusView();
-    if (this._config && isSchematicOnly(this._config)) return this._statusView(this._config);
     if (this._config && (this._error || this._showSchematic)) return this._statusView(this._config, true);
     return html`<ha-card>
       <div class="stage ${this._engineer ? 'eng' : ''}">
         <${hudTag} .state=${this._state} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer}></${hudTag}>
-        ${this._config && !this._config.entities.power && !this._config.entities.flow_temp
-          ? html`<div class="setup">Open the card editor and pick your heat pump's sensors to bring the plant room to life.</div>`
-          : nothing}
+        ${this._setupHint()}
         <div class="view-actions">
           <button type="button" class="view-button" @click=${() => this._engine?.resetView()}>Reset view</button>
           <button type="button" class="view-button" @click=${() => this._setSchematic(true)}>Show 2D</button>

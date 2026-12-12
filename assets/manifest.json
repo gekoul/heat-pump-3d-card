@@ -1,4 +1,14 @@
 {
+  "boiler_wall": {
+    "nodes": [
+      "boiler_wall",
+      "display",
+      "led_status",
+      "port_flow_out",
+      "port_return_in"
+    ],
+    "portAxis": "+Y"
+  },
   "buffer_tank": {
     "nodes": [
       "buffer_tank",

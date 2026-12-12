@@ -63,7 +63,7 @@ The 3D scene draws three layouts, each with a split or a monobloc heat pump:
 | `unit.kind: split` | Outdoor unit, refrigerant pipes and an indoor hydro unit. The default. |
 | `unit.kind: monobloc` | Outdoor unit with water pipes running indoors, and a small wall controller with the display. No refrigerant pipes and no hydro unit. |
 
-The Direct layout can add a hot-water cylinder fed by a diverter valve (`dhw.enabled: true`) and an inline volumiser on the shared return (`inline_volumiser: true`). Without the cylinder there is no diverter and flow goes straight to the manifold. Zone `circuit` values are ignored in the Direct layout. `template: separated` with a heat-pump source is drawn in 3D too (see below); boiler and hybrid sources stay a 2D schematic.
+The Direct layout can add a hot-water cylinder fed by a diverter valve (`dhw.enabled: true`) and an inline volumiser on the shared return (`inline_volumiser: true`). Without the cylinder there is no diverter and flow goes straight to the manifold. Zone `circuit` values are ignored in the Direct layout. `template: separated` is drawn in 3D too, with a heat-pump, boiler or parallel hybrid source (see below).
 
 ## Zones and circuits
 
@@ -114,7 +114,7 @@ Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still wor
 
 ## Start with one reading
 
-New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered, direct to emitters, heating only or hydraulically separated, split or monobloc). Separated plants with a boiler or hybrid source use the 2D schematic. Existing cards keep their 3D view unless you change the display setting.
+New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered, direct to emitters, heating only or hydraulically separated, split or monobloc; a separated plant can also have a boiler or a parallel hybrid source). Existing cards keep their 3D view unless you change the display setting.
 
 ## Direct to emitters
 
@@ -142,7 +142,7 @@ zones:
 
 ## Hydraulically separated systems
 
-Choose **Plant layout → Hydraulically separated** to show separate source and distribution loops. With a heat-pump source (the default) the plant is drawn in 3D: the heat pump (split or monobloc) feeds the separator's source side, through the diverter and cylinder when hot water is enabled, and the distribution leaves its other side to the secondary pump, the optional mixing valve and the zone manifolds, as in the Buffered layout. **Show 2D** switches to the schematic. In **Tanks**, pick the separator that matches your actual connections and enable a diverter-fed cylinder if installed. Tank probes are optional on each buffer layout.
+Choose **Plant layout → Hydraulically separated** to show separate source and distribution loops. With a heat-pump source (the default) the plant is drawn in 3D: the heat pump (split or monobloc) feeds the separator's source side, through the diverter and cylinder when hot water is enabled, and the distribution leaves its other side to the secondary pump, the optional mixing valve and the zone manifolds, as in the Buffered layout. Boiler and parallel hybrid sources are drawn in 3D as well (see below). **Show 2D** switches to the schematic. In **Tanks**, pick the separator that matches your actual connections and enable a diverter-fed cylinder if installed. Tank probes are optional on each buffer layout.
 
 | Tank setting | Connections shown |
 | --- | --- |
@@ -178,7 +178,12 @@ zones:
 
 ## Boiler and parallel hybrid
 
-Choose **Plant layout → Hydraulically separated**, then choose **Boiler** or **Parallel hybrid** under **Heat source**. These sources stay a 2D layout: it shows a boiler feeding the heating side of the separator. In a hybrid, both heat sources can be active, and the optional hot-water cylinder is on the heat-pump diverter branch. A boiler-only cylinder can use the configured boiler diverter. Systems that pipe the boiler and heat pump in series or use the boiler for hybrid hot-water production need a different schematic.
+Choose **Plant layout → Hydraulically separated**, then choose **Boiler** or **Parallel hybrid** under **Heat source**. Both are drawn in 3D, and **Show 2D** opens the separated schematic.
+
+- **Boiler:** a wall-hung boiler hangs where the heat pump's hydro unit would be (there is no outdoor unit, hydro unit or wall controller) and feeds the separator's source side. With hot water enabled, the boiler diverter on its flow sends the water to the cylinder or the separator, like the heat pump's diverter.
+- **Parallel hybrid:** the heat pump (split or monobloc) is drawn as on a heat-pump source and the boiler hangs on the back wall between the expansion vessel and the cylinder. The heat pump's heating branch and the boiler's flow join behind the separator and enter its source side together. The boiler's return leaves the return junction. Both heat sources can be active at once, and the optional hot-water cylinder stays on the heat-pump diverter branch.
+
+Boiler pipes animate while the boiler circulator runs, or while the boiler runs when no circulator signal is mapped. Heat-pump pipes follow the heat pump as on a heat-pump source, and the distribution side follows its own pumps. The boiler's display shows its supply temperature and burner state, and its status light is lit while it runs. On a boiler source the **Flow** and **Return** labels show the boiler's supply and return. A hybrid adds one **Boiler** label by the boiler's pipe connections with its supply and return, for the sensors that are mapped (hidden on narrow cards). Systems that pipe the boiler and heat pump in series or use the boiler for hybrid hot-water production need a different layout.
 
 Map a boiler running signal and an optional boiler circulator signal. Boiler supply, return, fuel energy (Wh or kWh) and electric power are optional. If the boiler is electric, map its electrical power and leave the fuel counter blank. The card reports these inputs separately. It exposes no equipment control actions.
 

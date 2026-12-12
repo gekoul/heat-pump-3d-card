@@ -117,6 +117,29 @@ const separatedConfig = (separator: string, o: object = {}) => ({
 const { buffer_top: _bufTop, buffer_bottom: _bufBottom, ...headerNoBuffer } = heatingEntities;
 /** The header sample keeps its cylinder: hot-water sensors back in. */
 const headerEntities = { ...headerNoBuffer, dhw_top: E.dhw_top, dhw_bottom: E.dhw_bottom };
+/** Boiler readings (boiler and parallel hybrid sources). */
+const BOILER = {
+  boiler_running: 'binary_sensor.boiler_burner',
+  boiler_pump: 'binary_sensor.boiler_circulator',
+  boiler_supply: 'sensor.boiler_supply_temperature',
+  boiler_return: 'sensor.boiler_return_temperature',
+  boiler_fuel_energy: 'sensor.boiler_gas_energy',
+  boiler_electricity: 'sensor.boiler_power',
+};
+const BOILER_DIVERTER = 'binary_sensor.boiler_diverter';
+/** Boiler source: no heat-pump sensors; outside, tank probes, distribution pump and the boiler's readings. */
+const boilerEntities = {
+  outdoor_temp: E.outdoor_temp, buffer_top: E.buffer_top, buffer_bottom: E.buffer_bottom,
+  secondary_pump_power: E.secondary_pump_power, ...BOILER,
+};
+/** Boiler source with a cylinder on the boiler diverter, behind a low-loss header (no tank probes). */
+const boilerDhwEntities = {
+  outdoor_temp: E.outdoor_temp, dhw_top: E.dhw_top, dhw_bottom: E.dhw_bottom, diverter: BOILER_DIVERTER,
+  secondary_pump_power: E.secondary_pump_power, ...BOILER,
+};
+/** Parallel hybrid: the heat pump's sensors, its cylinder and the boiler's readings. */
+const hybridEntities = { ...heatingEntities, dhw_top: E.dhw_top, dhw_bottom: E.dhw_bottom, ...BOILER };
+
 /** Rows for the direct samples: no secondary pump, no buffer probes. */
 const directRows = (duty: string, power: string, heat: string, o: Partial<Record<string, string>> = {}, valves: string[] = ['off', 'on']): Row[] => [
   [E.duty, duty], [E.power, power, 'W'], [E.heat_output, heat, 'kW'], ['binary_sensor.primary_pump', o.pump ?? 'on'],
@@ -151,6 +174,12 @@ const pump = (w: string): Row => [DIRECT.pump, w, 'W'];
 /** Rows for the default config's two direct zones. */
 const direct = (rad: string, fc: string, valve: string, fan_mode = 'medium'): Row[] =>
   [climate(RAD, rad, '20.8'), climate(FC, fc, '22.1', fan_mode), [FC_VALVE, valve]];
+/** The boiler's burner and circulator signals (on/off), supply and return temperatures, gas counter and power. */
+const boilerRows = (running: string, pump: string, supply: string, ret: string): Row[] => [
+  [BOILER.boiler_running, running], [BOILER.boiler_pump, pump],
+  [BOILER.boiler_supply, supply, '°C'], [BOILER.boiler_return, ret, '°C'],
+  [BOILER.boiler_fuel_energy, '18.4', 'kWh'], [BOILER.boiler_electricity, running === 'on' ? '92' : '4', 'W'],
+];
 const plantRows = (duty: string, power: string, wilo: string, heat: string): Row[] =>
   [[E.duty, duty], [E.power, power, 'W'], [E.secondary_pump_power, wilo, 'W'], [E.heat_output, heat, 'kW']];
 
@@ -206,8 +235,23 @@ const SCENES: Record<string, Sample> = {
       pump('35'), climate(RAD, 'heating', '20.8')] },
   'separated header': { config: separatedConfig('header', { entities: headerEntities, dhw: { enabled: true, litres: 200 } }),
     rows: [...plantRows('Heating', '1550', '36', '5.0'), ...common({}), ...ufhRows(['on', 'off']), pump('3'), climate(RAD, 'idle', '20.8')] },
-  'separated boiler (2D)': { config: separatedConfig('buffer', { source: 'boiler' }),
-    rows: [...plantRows('Heating', '0', '36', '0'), ...common({}), ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
+  'separated boiler': { config: separatedConfig('buffer', { source: 'boiler', entities: boilerEntities }),
+    rows: [...boilerRows('on', 'on', '62.0', '48.5'), [E.secondary_pump_power, '36', 'W'], ...common({}), ...ufhRows(['off', 'on']),
+      pump('35'), climate(RAD, 'heating', '20.8')] },
+  // the boiler diverter charges the cylinder: the separator's source side rests, the distribution keeps running
+  'separated boiler DHW': { config: separatedConfig('header', { source: 'boiler', dhw: { enabled: true, litres: 200 }, entities: boilerDhwEntities }),
+    rows: [...boilerRows('on', 'on', '68.5', '55.0'), [BOILER_DIVERTER, 'on'], [E.secondary_pump_power, '36', 'W'],
+      ...common({ dhwT: '49.0', dhwB: '42.5' }), ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
+  // heat pump heating the two-pipe buffer, boiler off
+  'separated hybrid': { config: separatedConfig('buffer_2', { source: 'hybrid', dhw: { enabled: true, litres: 200 }, entities: hybridEntities }),
+    rows: [...plantRows('Heating', '1550', '36', '5.0'), ...boilerRows('off', 'off', '31.5', '30.8'), ...common({}),
+      ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
+  // heat pump charging the cylinder while the boiler heats the four-port buffer
+  'hybrid both running': { config: separatedConfig('buffer', { source: 'hybrid', unit: { kind: 'monobloc' }, dhw: { enabled: true, litres: 200 },
+    entities: hybridEntities }),
+    rows: [...plantRows('DHW', '2400', '36', '6.1'), ...boilerRows('on', 'on', '60.5', '47.0'),
+      ...common({ flow: '47.8', ret: '43.9', dhwT: '44.8', dhwB: '41.2', bufT: '52.0', bufB: '41.5' }), ...ufhRows(['off', 'on']),
+      pump('35'), climate(RAD, 'heating', '20.8')] },
   'direct defrost': { config: directCylinderConfig, rows: directRows('Defrost', '1900', '0', { flow: '27.5', ret: '29.0', out: '-1.5', rad: 'idle' }) },
 };
 

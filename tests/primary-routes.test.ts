@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { plantParts, primaryFlowOn } from '../src/scene/plant';
-import { BEHIND_Z, INDOOR_CHIPS, SEPARATED_DIRECT_TEE_X, directTeeX, RETURN_TEE, SUPPLY_TEE, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute,
+import { BEHIND_Z, BOILER_RUN_Z, INDOOR_CHIPS, boilerRoute, SEPARATED_DIRECT_TEE_X, directTeeX, RETURN_TEE, SUPPLY_TEE, behindRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute,
   primaryPipeSpecs, type Part, type PipeEnd } from '../src/scene/primary-routes';
 import { PLACE, ROOM, STATS_FLOOR } from '../src/scene/layout-t1';
 import { SEPARATORS, type Circuit } from '../src/config';
@@ -29,10 +29,19 @@ for (const separator of SEPARATORS)
       for (const zones of [[z('mixed')], [z('direct')], [z('mixed'), z('direct')]])
         SEPARATED.push(cfg({ template: 'separated', separator, unit: { kind }, dhw: { litres: 200, immersion: false, enabled }, zones }));
 
+/** Boiler and parallel hybrid sources: 4 separators × 2 sources × 2 unit kinds × cylinder on/off. */
+const SOURCES: Cfg[] = [];
+for (const source of ['boiler', 'hybrid'] as const)
+  for (const separator of SEPARATORS)
+    for (const kind of ['split', 'monobloc'] as const)
+      for (const enabled of [true, false])
+        SOURCES.push(cfg({ template: 'separated', separator, source, unit: { kind }, dhw: { litres: 200, immersion: false, enabled },
+          zones: [z('mixed'), z('direct')] } as Partial<Cfg>));
+
 const MANIFEST = manifest as Record<string, { nodes: string[] }>;
 /** The model each part is drawn with. */
 const modelOf = (part: Part, monobloc: boolean): string => ({
-  unit: monobloc ? 'outdoor_monobloc' : 'outdoor_split', hydro: 'hydro_split', diverter: 'diverter_3way', dhw: 'dhw_cylinder',
+  unit: monobloc ? 'outdoor_monobloc' : 'outdoor_split', hydro: 'hydro_split', boiler: 'boiler_wall', diverter: 'diverter_3way', dhw: 'dhw_cylinder',
   buffer: 'buffer_tank', header: 'low_loss_header', volumiser: 'volumiser', manifold: 'manifold_end',
 } as Record<Part, string>)[part];
 
@@ -50,16 +59,16 @@ function orthogonal(pts: Vector3[]) {
 
 describe('primary pipe specs', () => {
   it('a_spec_for_every_primary_pipe_and_nothing_else', () => {
-    for (const c of [...COMBOS, ...SEPARATED]) {
+    for (const c of [...COMBOS, ...SEPARATED, ...SOURCES]) {
       const p = plantParts(c);
       expect(Object.keys(primaryPipeSpecs(p)).sort()).toEqual([...p.primaryPipes].sort());
     }
   });
   it('specs_only_use_parts_the_plant_has', () => {
-    for (const c of [...COMBOS, ...SEPARATED]) {
+    for (const c of [...COMBOS, ...SEPARATED, ...SOURCES]) {
       const p = plantParts(c);
       const has: Record<Part, boolean> = {
-        unit: true, hydro: !p.monobloc, diverter: p.diverter, dhw: p.cylinder, buffer: p.buffer, header: p.header, volumiser: p.volumiser, manifold: true,
+        unit: p.heatPump, hydro: p.heatPump && !p.monobloc, boiler: p.boiler, diverter: p.diverter, dhw: p.cylinder, buffer: p.buffer, header: p.header, volumiser: p.volumiser, manifold: true,
       };
       for (const s of Object.values(primaryPipeSpecs(p))) {
         for (const e of [s.from, s.to]) {
@@ -116,7 +125,7 @@ describe('hydraulically separated pipe specs', () => {
   const J = PLACE.returnJunction;
 
   it('every_pipe_has_a_flow_key_and_every_end_is_a_real_port', () => {
-    for (const c of [...COMBOS, ...SEPARATED]) {
+    for (const c of [...COMBOS, ...SEPARATED, ...SOURCES]) {
       const p = plantParts(c);
       const flow = primaryFlowOn(p, { compressor: true, primaryFlow: true, diverter: 'heating' });
       for (const [k, s] of Object.entries(primaryPipeSpecs(p))) {
@@ -300,5 +309,81 @@ describe('monobloc water routes', () => {
   it('indoor_chips_sit_on_the_indoor_runs', () => {
     expect(INDOOR_CHIPS.flow[0]).toBeGreaterThan(ROOM.x0);
     expect(INDOOR_CHIPS.ret[0]).toBeGreaterThan(ROOM.x0);
+  });
+});
+
+describe('boiler and hybrid pipe specs', () => {
+  const src = (source: 'boiler' | 'hybrid', separator: string, o: Partial<Cfg> = {}) =>
+    primaryPipeSpecs(plantParts(cfg({ template: 'separated', separator, source, dhw: { litres: 200, immersion: false, enabled: false }, ...o } as Partial<Cfg>)));
+  const withDhw = { dhw: { litres: 200, immersion: false, enabled: true } };
+  const J = PLACE.returnJunction, HJ = PLACE.hybridJunction;
+
+  it('boiler_source_takes_the_heat_pumps_pipes', () => {
+    for (const separator of SEPARATORS) {
+      const s = src('boiler', separator);
+      const inlet = primaryPipeSpecs(plantParts(cfg({ template: 'separated', separator, dhw: { litres: 200, immersion: false, enabled: false } } as Partial<Cfg>))).primary_flow!.to;
+      expect(s.boiler_flow, separator).toEqual({ from: { part: 'boiler', port: 'port_flow_out' }, to: inlet, kind: 'flow' });
+      expect(s.boiler_return, separator).toEqual({ from: { at: J, dir: [-1, 0, 0] }, to: { part: 'boiler', port: 'port_return_in' }, kind: 'return' });
+      // with a cylinder the boiler's flow goes to the (boiler) diverter
+      expect(src('boiler', separator, withDhw).boiler_flow!.to, separator).toEqual({ part: 'diverter', port: 'port_in' });
+      for (const sp of Object.values(s)) for (const e of [sp!.from, sp!.to]) expect('part' in e && (e.part === 'unit' || e.part === 'hydro')).toBe(false);
+    }
+  });
+  it('hybrid_heat_pump_and_boiler_meet_at_the_hybrid_junction', () => {
+    for (const separator of SEPARATORS)
+      for (const kind of ['split', 'monobloc'] as const) {
+        const s = src('hybrid', separator, { unit: { kind } });
+        expect(s.primary_flow!.to, separator).toEqual({ at: HJ, dir: [-1, 0, 0] });
+        expect(src('hybrid', separator, { unit: { kind }, ...withDhw }).to_separator, separator)
+          .toEqual({ from: { part: 'diverter', port: 'port_a' }, to: { at: HJ, dir: [0, 1, 0] }, kind: 'flow' });
+        expect(s.boiler_flow, separator).toEqual({ from: { part: 'boiler', port: 'port_flow_out' }, to: { at: HJ, dir: [0, 0, -1] }, kind: 'flow', route: 'boiler' });
+        expect(s.boiler_return, separator)
+          .toEqual({ from: { part: 'boiler', port: 'port_return_in' }, to: { at: J, dir: [0, 0, -1] }, kind: 'return', route: 'boiler', reverse: true });
+        // the shared supply ends where a heat-pump source's flow would
+        const hp = primaryPipeSpecs(plantParts(cfg({ template: 'separated', separator, unit: { kind }, dhw: { litres: 200, immersion: false, enabled: false } } as Partial<Cfg>)));
+        expect(s.source_supply!.to, separator).toEqual(hp.primary_flow!.to);
+        expect(s.source_supply!.from, separator).toMatchObject({ at: HJ });
+        // the separator's return and the heat pump's return are as on a heat-pump source
+        expect(s.separator_return, separator).toEqual(hp.separator_return);
+        expect(s.primary_return, separator).toEqual(hp.primary_return);
+      }
+  });
+  it('hybrid_junction_sits_on_the_heat_pump_flow_run_at_the_buffer_inlet_lead', () => {
+    // the split hydro unit's flow lead (port y 1.05 - PORT_LEAD) and port z; the four-port inlet's lead end x
+    expect(HJ[1]).toBeCloseTo(PLACE.hydro.pos[1] - 0.1 - 0.08);
+    expect(HJ[2]).toBeCloseTo(PLACE.hydro.pos[2] + 0.02);
+    expect(HJ[0]).toBeCloseTo(PLACE.buffer.pos[0] - 0.47 - 0.08);
+    // right of the diverter's outlet lead, so the branch down from the diverter never doubles back
+    expect(HJ[0]).toBeGreaterThan(PLACE.diverter.pos[0] + 0.085 + 0.08);
+  });
+  it('boiler_route_runs_along_the_wall_behind_the_flow_run', () => {
+    const b = PLACE.boilerHybrid.pos;
+    const flow = port([b[0] + 0.12, b[1] - 0.1, b[2] + 0.1], [0, -1, 0]);
+    const ret = port([b[0] - 0.12, b[1] - 0.1, b[2] + 0.1], [0, -1, 0]);
+    const f = boilerRoute(flow, port(HJ, [0, 0, -1]));
+    const r = boilerRoute(ret, port(J, [0, 0, -1]));
+    for (const pts of [f, r]) {
+      orthogonal(pts);
+      // the long run along X is at the wall line, behind the heat pump's run (z -2.43) and the return junction
+      const alongX = pts.findIndex((q, i) => i > 0 && Math.abs(q.x - pts[i - 1].x) > 0.5);
+      expect(pts[alongX].z).toBe(BOILER_RUN_Z);
+      expect(BOILER_RUN_Z).toBeLessThan(HJ[2] - 0.12);
+      expect(BOILER_RUN_Z - 0.032).toBeGreaterThan(ROOM.z0);
+    }
+    expect(f[f.length - 1].distanceTo(v(HJ))).toBeLessThan(1e-9);
+    expect(r[r.length - 1].distanceTo(v(J))).toBeLessThan(1e-9);
+    // flow at the junction's height, return at the return junction's height: the two runs never meet
+    expect(f[3].y).toBeCloseTo(HJ[1]);
+    expect(r[3].y).toBeCloseTo(J[1]);
+    // the boiler's drops are clear of the cylinder and the vessel
+    expect(flow.p.x).toBeLessThan(PLACE.dhw.pos[0] - 0.38);
+    expect(ret.p.x).toBeGreaterThan(PLACE.expansion.pos[0] + 0.14);
+  });
+  it('heat_pump_source_specs_are_unchanged', () => {
+    for (const c of SEPARATED) {
+      const s = primaryPipeSpecs(plantParts(c));
+      expect(Object.keys(s).some((k) => k.startsWith('boiler_') || k === 'source_supply')).toBe(false);
+      for (const sp of Object.values(s)) for (const e of [sp!.from, sp!.to]) if ('at' in e) expect(e.at).not.toEqual(HJ);
+    }
   });
 });
