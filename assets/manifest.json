@@ -178,6 +178,16 @@
     "portAxis": "+Y",
     "loopLength": 7.0925
   },
+  "volumiser": {
+    "nodes": [
+      "volumiser",
+      "body",
+      "port_in",
+      "port_out"
+    ],
+    "portAxis": "+Y",
+    "litres": 50
+  },
   "zone_tile": {
     "nodes": [
       "zone_tile",
