@@ -124,6 +124,20 @@ describe('ui', () => {
       expect(l).not.toContain('cylinder bottom');
       expect(l).toContain('buffer bottom');
     });
+    it('separated_header_has_no_tank_rows_buffers_keep_theirs', async () => {
+      for (const [separator, buffer] of [['header', false], ['buffer', true], ['buffer_2', true], ['buffer_3', true]] as const) {
+        const card = document.createElement('heat-pump-3d-card') as HTMLElement & { setConfig(c: unknown): void };
+        card.setConfig({ template: 'separated', separator, entities: { power: 'sensor.p' } });
+        document.body.appendChild(card);
+        await settle();
+        const hud = card.shadowRoot!.querySelector('hp3d-hud') as Hud;
+        expect(hud.parts, separator).toMatchObject({ buffer, cylinder: false });
+        card.remove();
+      }
+      const l = await rowsFor({ buffer: false, cylinder: false });
+      expect(l).not.toContain('buffer bottom');
+      expect(l).not.toContain('cylinder bottom');
+    });
   });
 
   it('hud_shows_dash_for_null', async () => {

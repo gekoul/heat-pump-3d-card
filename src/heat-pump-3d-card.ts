@@ -2,7 +2,7 @@ import { LitElement, css, nothing } from 'lit';
 import { html, unsafeStatic } from 'lit/static-html.js';
 import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HUD_TAG } from './identity';
 import type { HomeAssistant } from './types';
-import { COP_PERIOD_LABELS, isSchematicTemplate, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
+import { COP_PERIOD_LABELS, isSchematicOnly, SEPARATOR_LABELS, validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatStat, formatTemp, MODE_LABEL } from './ui/format';
@@ -145,7 +145,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   getCardSize(): number {
-    return this._config?.view === 'status' ? 3 : isSchematicTemplate(this._config?.template) ? 5 : 8;
+    return this._config?.view === 'status' ? 3 : this._config && isSchematicOnly(this._config) ? 5 : 8;
   }
 
   /** HA visual editor. */
@@ -198,7 +198,7 @@ export class HeatPump3dCard extends LitElement {
   }
 
   private async _maybeMount(): Promise<void> {
-    if (this._engine || this._mounting || this._error || this._showSchematic || !this.isConnected || !this._config || this._config.view === 'status' || isSchematicTemplate(this._config.template)) return;
+    if (this._engine || this._mounting || this._error || this._showSchematic || !this.isConnected || !this._config || this._config.view === 'status' || isSchematicOnly(this._config)) return;
     const host = this.renderRoot.querySelector<HTMLElement>('.stage');
     if (!host) return;
     this._mounting = true;
@@ -470,7 +470,7 @@ export class HeatPump3dCard extends LitElement {
 
   render() {
     if (this._config?.view === 'status') return this._statusView();
-    if (this._config && isSchematicTemplate(this._config.template)) return this._statusView(this._config);
+    if (this._config && isSchematicOnly(this._config)) return this._statusView(this._config);
     if (this._config && (this._error || this._showSchematic)) return this._statusView(this._config, true);
     return html`<ha-card>
       <div class="stage ${this._engineer ? 'eng' : ''}">
