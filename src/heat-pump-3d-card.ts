@@ -107,6 +107,7 @@ export class HeatPump3dCard extends LitElement {
       color: #f2f5fb; font: 600 12px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
     .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7f8aa3; font-weight: 500; }
     .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
+    .stage .chip.pair b { display: block; } .stage .chip.pair b.hot { color: #ffb27a; } .stage .chip.pair b.cold { color: #8cc8ff; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
     /* Narrow cards (phones): value-only chips, no secondary chips, and the button row wrapped below the KPIs. */
     @container (max-width: 520px) {

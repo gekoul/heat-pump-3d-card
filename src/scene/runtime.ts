@@ -30,7 +30,7 @@ import { framedDistance } from './framing';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
-import { makeChip, setChipValue, type Chip } from '../ui/chip';
+import { makeChip, makePairChip, setChipValue, setPairChip, type Chip } from '../ui/chip';
 import { needsFrame } from './frame-policy';
 import { QualityGovernor, QUALITY_LEVELS, type QualityLevel } from './quality';
 import { loopColor } from './zones';
@@ -54,6 +54,11 @@ const UFH_SIZE = 1.0;
 /* ----------------------------------------------------------------- helpers */
 
 const v = (p: V3) => new THREE.Vector3(...p);
+/**
+ * Hybrid boiler label: offset from the boiler's flow port (right connection, 0.10 below the casing): right of the
+ * casing's edge (0.08 from the port) and level with the connections, below the casing.
+ */
+export const BOILER_CHIP: V3 = [0.45, -0.08, 0.1];
 
 function pulseTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -618,7 +623,16 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const collM = primaryM ?? mixedM;
   // The unit whose water ports the Flow / Return chips sit below: the hydro unit, or the boiler on a boiler source.
   const waterUnit = hydro ?? (parts.heatPump ? null : boiler);
-  const showBoilerChip = (entity?: string) => !!(parts.heatPump && boiler && entity);
+  // Hybrid: one Boiler label (supply and return lines, for the mapped sensors) off the boiler's lower-right corner, by
+  // its pipe connections, so it never covers the casing. Minor: hidden on narrow cards.
+  const boilerLines = { supply: !!cfg.entities.boiler_supply, ret: !!cfg.entities.boiler_return };
+  const boilerChip = parts.heatPump && boiler && (boilerLines.supply || boilerLines.ret) ? (() => {
+    const c = makePairChip(document, 'Boiler', 'minor', boilerLines);
+    const o = new CSS2DObject(c.root);
+    o.position.copy(wp(boiler, 'port_flow_out').add(new THREE.Vector3(BOILER_CHIP[0], BOILER_CHIP[1], BOILER_CHIP[2])));
+    scene.add(o);
+    return c;
+  })() : null;
   const chips = {
     // no outdoor unit on a boiler source: the outside temperature hangs over the garden
     outdoor: chip(odu ? above(odu) : v([PLACE.outdoor.pos[0], 0.9, PLACE.outdoor.pos[2]]), 'Outside'),
@@ -629,9 +643,6 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     // A boiler source's Flow / Return are the boiler's supply and return (deriveState), on its runs in the same spots.
     flow: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_flow_out').x + 0.75, wp(waterUnit, 'port_flow_out').y - 0.02, -2.25) : v(INDOOR_CHIPS.flow), 'Flow', 'hot'),
     ret: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_return_in').x + 0.95, PLACE.returnJunction[1] + 0.16, -2.2) : v(INDOOR_CHIPS.ret), 'Return', 'cold'),
-    // Hybrid: the boiler's own supply / return (when mapped) beside it, right of the casing (minor: hidden on narrow cards)
-    boilerSupply: showBoilerChip(cfg.entities.boiler_supply) ? chip(wp(boiler!, 'port_flow_out').add(new THREE.Vector3(0.38, 0.75, 0)), 'Boiler supply', 'hot minor') : null,
-    boilerReturn: showBoilerChip(cfg.entities.boiler_return) ? chip(wp(boiler!, 'port_flow_out').add(new THREE.Vector3(0.38, 0.4, 0)), 'Boiler return', 'cold minor') : null,
     // collector labels at the far end of the mixed (Direct plant: primary) manifold, level with their bars
     flowCollector: collM && chip(wp(collM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(collM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot minor'),
     returnCollector: collM && chip(wp(collM.end, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(collM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold minor'),
@@ -728,8 +739,10 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     temp(chips.outdoor, s.temps.outdoor);
     temp(chips.flow, s.temps.flow);
     temp(chips.ret, s.temps.ret);
-    if (chips.boilerSupply) temp(chips.boilerSupply, s.boiler?.supply ?? null);
-    if (chips.boilerReturn) temp(chips.boilerReturn, s.boiler?.ret ?? null);
+    if (boilerChip) {
+      const sup = s.boiler?.supply ?? null, ret = s.boiler?.ret ?? null;
+      setPairChip(boilerChip, { value: sup, text: formatTemp(sup) }, { value: ret, text: formatTemp(ret) });
+    }
     if (chips.dhwTop) temp(chips.dhwTop, s.temps.dhwTop);
     if (chips.bufTop) temp(chips.bufTop, s.temps.bufTop);
     if (chips.dhwBottom) temp(chips.dhwBottom, s.temps.dhwBottom);
