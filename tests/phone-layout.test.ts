@@ -35,13 +35,13 @@ describe('phone layout', () => {
   it('runtime_marks_collector_and_unmixed_chips_minor_only', () => {
     expect(readFileSync('src/scene/runtime.ts', 'utf8')).toMatch(/cfg\.zones\[i\]\.name, 'minor'\)/);
     const src = readFileSync('src/scene/runtime.ts', 'utf8');
-    const cls = (key: string) => src.match(new RegExp(`${key}:[^\\n]*?, '([a-z ]+)'\\),`))?.[1];
+    const cls = (key: string) => src.match(new RegExp(`${key}:[^\\n]*?, '([a-z ]+)'(?:, '[\\w.]+')?\\),`))?.[1];
     for (const k of ['flowCollector', 'returnCollector', 'directFlow', 'dhwTop', 'bufTop']) expect(cls(k)).toMatch(/\bminor\b/);
     for (const k of ['outdoor', 'flow', 'ret']) expect(cls(k) ?? '').not.toMatch(/\bminor\b/);
   });
   it('runtime_draws_one_minor_boiler_label', () => {
     const src = readFileSync('src/scene/runtime.ts', 'utf8');
-    expect(src).toMatch(/makePairChip\(document, 'Boiler', 'minor', boilerLines\)/);
+    expect(src).toMatch(/makePairChip\(document, t\('en', 'chip\.boiler'\), 'minor', boilerLines\)/);
     expect(src).not.toMatch(/'Boiler supply'|'Boiler return'/);
   });
   it('boiler_label_has_a_supply_and_a_return_line', () => {

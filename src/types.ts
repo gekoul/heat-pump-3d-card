@@ -11,4 +11,7 @@ export interface HomeAssistant {
   callWS?<T>(message: Record<string, unknown>): Promise<T>;
   entities?: Record<string, { device_id?: string | null; translation_key?: string | null }>;
   config?: { unit_system?: { temperature?: string } };
+  /** Home Assistant's UI language, e.g. 'en' or 'el'. */
+  language?: string;
+  locale?: { language?: string };
 }

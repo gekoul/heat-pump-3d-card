@@ -14,7 +14,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { formatStat, formatTemp } from '../ui/format';
+import { formatStat, formatTemp, screenLabel } from '../ui/format';
+import { t, type Lang, type TKey } from '../i18n';
 import { zoneChipActive, zoneChipText } from '../ui/zone-chip';
 import manifestJson from '../../assets/manifest.json';
 import type { HeatPumpCardConfig } from '../config';
@@ -354,7 +355,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   disposables.push(statsTex, statsMat, statsGeo);
   let statsSig = '';
   function drawStats(s: PlantState) {
-    const sig = s.stats.map((t) => `${t.name}|${t.value}|${t.unit}|${t.text}`).join(';');
+    const lang = s.lang ?? 'en';
+    const sig = lang + ':' + s.stats.map((t) => `${t.name}|${t.value}|${t.unit}|${t.text}`).join(';');
     if (!s.stats.length || sig === statsSig) return;
     statsSig = sig;
     const g = statsCanvas.getContext('2d')!;
@@ -383,7 +385,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       const np = fit(name, 600, Math.round(ch * 0.16), inner);
       g.fillStyle = '#8a97b3';
       g.fillText(name, x + 32, y + 32 + np);
-      const val = formatStat(t.value, t.unit, t.text);
+      const val = formatStat(t.value, t.unit, t.text, lang);
       const vp = fit(val, 300, Math.round(ch * 0.42), inner);
       g.fillStyle = t.value === null && !t.text ? '#5d6678' : '#eef3ff';
       g.fillText(val, x + 30, y + ch - Math.round(ch * 0.16));
@@ -610,8 +612,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   labelRenderer.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none';
   host.appendChild(labelRenderer.domElement);
   appended.push(labelRenderer.domElement);
-  function chip(anchor: THREE.Vector3, label: string, cls = ''): Chip {
+  /** Chip label elements and the string each shows, re-filled when the language changes. */
+  const labelTexts: { el: HTMLElement; key: TKey }[] = [];
+  let chipLang: Lang = 'en';
+  function chip(anchor: THREE.Vector3, label: string, cls = '', key?: TKey): Chip {
     const c = makeChip(document, label, cls);   // text nodes only: zone names come from user config
+    if (key && c.label) labelTexts.push({ el: c.label, key });
     const o = new CSS2DObject(c.root);
     o.position.copy(anchor);
     scene.add(o);
@@ -627,7 +633,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // its pipe connections, so it never covers the casing. Minor: hidden on narrow cards.
   const boilerLines = { supply: !!cfg.entities.boiler_supply, ret: !!cfg.entities.boiler_return };
   const boilerChip = parts.heatPump && boiler && (boilerLines.supply || boilerLines.ret) ? (() => {
-    const c = makePairChip(document, 'Boiler', 'minor', boilerLines);
+    const c = makePairChip(document, t('en', 'chip.boiler'), 'minor', boilerLines);
+    labelTexts.push({ el: c.label, key: 'chip.boiler' });
     const o = new CSS2DObject(c.root);
     o.position.copy(wp(boiler, 'port_flow_out').add(new THREE.Vector3(BOILER_CHIP[0], BOILER_CHIP[1], BOILER_CHIP[2])));
     scene.add(o);
@@ -635,27 +642,34 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   })() : null;
   const chips = {
     // no outdoor unit on a boiler source: the outside temperature hangs over the garden
-    outdoor: chip(odu ? above(odu) : v([PLACE.outdoor.pos[0], 0.9, PLACE.outdoor.pos[2]]), 'Outside'),
+    outdoor: chip(odu ? above(odu) : v([PLACE.outdoor.pos[0], 0.9, PLACE.outdoor.pos[2]]), t('en', 'chip.outside'), '', 'chip.outside'),
     // below the hydro unit, on its outgoing flow and incoming return pipes (George's review)
     // On their own pipe runs, clear of the refrigerant pair that rises at the hydro unit's left:
     // Flow sits on the hot run from the hydro unit towards the diverter, Return on the low return run along the wall.
     // A monobloc's indoor runs (in through the low wall) follow the same lines: same spots (INDOOR_CHIPS).
     // A boiler source's Flow / Return are the boiler's supply and return (deriveState), on its runs in the same spots.
-    flow: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_flow_out').x + 0.75, wp(waterUnit, 'port_flow_out').y - 0.02, -2.25) : v(INDOOR_CHIPS.flow), 'Flow', 'hot'),
-    ret: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_return_in').x + 0.95, PLACE.returnJunction[1] + 0.16, -2.2) : v(INDOOR_CHIPS.ret), 'Return', 'cold'),
+    flow: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_flow_out').x + 0.75, wp(waterUnit, 'port_flow_out').y - 0.02, -2.25) : v(INDOOR_CHIPS.flow), t('en', 'chip.flow'), 'hot', 'chip.flow'),
+    ret: chip(waterUnit ? new THREE.Vector3(wp(waterUnit, 'port_return_in').x + 0.95, PLACE.returnJunction[1] + 0.16, -2.2) : v(INDOOR_CHIPS.ret), t('en', 'chip.return'), 'cold', 'chip.return'),
     // collector labels at the far end of the mixed (Direct plant: primary) manifold, level with their bars
     flowCollector: collM && chip(wp(collM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(collM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'hot minor'),
     returnCollector: collM && chip(wp(collM.end, 'port_return_out', -0.06, 0.08).add(new THREE.Vector3(collM.n * MANIFOLD_PORT + 0.55, 0, 0)), '', 'cold minor'),
     // direct circuit: its flow temperature (when configured) at the far end of its manifold
-    directFlow: directM && chip(wp(directM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(directM.n * MANIFOLD_PORT + 0.55, 0, 0)), 'Unmixed supply', 'hot minor'),
+    directFlow: directM && chip(wp(directM.end, 'port_flow_in', 0.06, 0.08).add(new THREE.Vector3(directM.n * MANIFOLD_PORT + 0.55, 0, 0)), t('en', 'chip.unmixed'), 'hot minor', 'chip.unmixed'),
     // tank chips only for the tanks the plant has
-    dhwTop: dhw && chip(wp(dhw, 'probe_top', 0, 0.25), 'Hot water', 'hot minor'),
-    bufTop: buffer && chip(wp(buffer, 'probe_top', 0, 0.25), 'Buffer', 'hot minor'),
-    dhwBottom: dhw && chip(wp(dhw, 'probe_bottom', 0, 0.25), 'Cylinder bottom', 'cold engonly'),
-    bufBottom: buffer && chip(wp(buffer, 'probe_bottom', 0, 0.25), 'Buffer bottom', 'cold engonly'),
+    dhwTop: dhw && chip(wp(dhw, 'probe_top', 0, 0.25), t('en', 'chip.hotWater'), 'hot minor', 'chip.hotWater'),
+    bufTop: buffer && chip(wp(buffer, 'probe_top', 0, 0.25), t('en', 'chip.buffer'), 'hot minor', 'chip.buffer'),
+    dhwBottom: dhw && chip(wp(dhw, 'probe_bottom', 0, 0.25), t('en', 'chip.cylinderBottom'), 'cold engonly', 'chip.cylinderBottom'),
+    bufBottom: buffer && chip(wp(buffer, 'probe_bottom', 0, 0.25), t('en', 'chip.bufferBottom'), 'cold engonly', 'chip.bufferBottom'),
   };
-  if (chips.flowCollector) chips.flowCollector.value.textContent = 'Flow collector';
-  if (chips.returnCollector) chips.returnCollector.value.textContent = 'Return collector';
+  if (chips.flowCollector) labelTexts.push({ el: chips.flowCollector.value, key: 'chip.flowCollector' });
+  if (chips.returnCollector) labelTexts.push({ el: chips.returnCollector.value, key: 'chip.returnCollector' });
+  /** Fixed chip texts in `lang`; only touches the DOM when the language changed. */
+  function setChipLanguage(lang: Lang, force = false) {
+    if (lang === chipLang && !force) return;
+    chipLang = lang;
+    for (const { el, key } of labelTexts) el.textContent = t(lang, key);
+  }
+  setChipLanguage('en', true);
   const hasDirectTemp = !!cfg.circuits.direct.flow_temp;
   // zone label: floor name + its room/floor temperature when a sensor is configured
   const zoneChips = tiles.map((t, i) => {
@@ -691,9 +705,10 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const unitScreen = hydro ?? controller ? screen((hydro ?? controller)!) : null;
   const boilerScreen = boiler ? screen(boiler) : null;
   function drawDisplay(s: PlantState) {
-    unitScreen?.(s.temps.flow, s.mode.toUpperCase());
+    const lang = s.lang ?? 'en';
+    unitScreen?.(s.temps.flow, screenLabel(s.mode, lang));
     const b = s.boiler;
-    boilerScreen?.(b?.supply ?? null, b?.running === true ? 'BURNER ON' : b?.running === false ? 'STANDBY' : 'NO DATA');
+    boilerScreen?.(b?.supply ?? null, t(lang, b?.running === true ? 'screen.burnerOn' : b?.running === false ? 'screen.standby' : 'screen.noData'));
   }
 
   // --- state application (no rebuilds) --------------------------------------------------
@@ -701,6 +716,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   function apply(s: PlantState) {
     state = s;
     dirty = true;
+    const lang = s.lang ?? 'en';
+    setChipLanguage(lang);
     const primary = s.primaryFlow === true;
     const on: Record<string, boolean> = {
       ...circuitFlowOn(s),
@@ -730,18 +747,18 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (leds.directPump) leds.directPump.emissiveIntensity = s.directFlow === true ? 2.5 : 0.15;
     if (chips.directFlow) {
       // never guessed: no pump reading (or no pump configured) = "no data"
-      chips.directFlow.value.textContent = s.directFlow === null ? 'no data'
-        : hasDirectTemp ? formatTemp(s.temps.direct) : s.directFlow ? 'running' : 'off';
+      chips.directFlow.value.textContent = s.directFlow === null ? t(lang, 'common.noData')
+        : hasDirectTemp ? formatTemp(s.temps.direct, lang) : t(lang, s.directFlow ? 'chip.running' : 'chip.off');
       chips.directFlow.root.classList.toggle('off', s.directFlow !== true);
     }
     drawDisplay(s);
-    const temp = (c: Chip, v: number | null) => setChipValue(c, v, formatTemp(v));
+    const temp = (c: Chip, v: number | null) => setChipValue(c, v, formatTemp(v, lang));
     temp(chips.outdoor, s.temps.outdoor);
     temp(chips.flow, s.temps.flow);
     temp(chips.ret, s.temps.ret);
     if (boilerChip) {
       const sup = s.boiler?.supply ?? null, ret = s.boiler?.ret ?? null;
-      setPairChip(boilerChip, { value: sup, text: formatTemp(sup) }, { value: ret, text: formatTemp(ret) });
+      setPairChip(boilerChip, { value: sup, text: formatTemp(sup, lang) }, { value: ret, text: formatTemp(ret, lang) });
     }
     if (chips.dhwTop) temp(chips.dhwTop, s.temps.dhwTop);
     if (chips.bufTop) temp(chips.bufTop, s.temps.bufTop);
@@ -749,7 +766,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (chips.bufBottom) temp(chips.bufBottom, s.temps.bufBottom);
     zoneChips.forEach((c, i) => {
       const z = s.zones[i];
-      c.value.textContent = zoneChipText(cfg.zones[i], z);
+      c.value.textContent = zoneChipText(cfg.zones[i], z, lang);
       c.root.classList.toggle('off', !zoneChipActive(z));
     });
     drawStats(s);
