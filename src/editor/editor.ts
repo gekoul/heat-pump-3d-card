@@ -1,28 +1,24 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
 import { EDITOR_TAG } from '../identity';
-import { ENTITY_HELP, EXTRA_ENTITY_HELP } from './entity-help';
+import { helpKey } from './entity-help';
 import {
-  CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS, SEPARATOR_LABELS,
-  TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type RoleName, type ZoneType,
+  CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS,
+  TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
 } from '../config';
+import { resolveLanguage, t, type Lang, type TKey } from '../i18n';
 import {
   addStat, addZone, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
-  zoneEntityDomains, zonesOf, zonesOnCircuit, type Path, type TabField, type TabId, type TabSection,
+  zoneEntityDomains, zonesOf, zonesOnCircuit, type FormField, type Path, type TabField, type TabId, type TabSection,
 } from './schema';
 
 type Raw = Record<string, any>;
 
-const TAB_LABELS: Record<TabId, string> = {
-  heat_pump: 'Heat pump', tanks: 'Tanks', circuits: 'Circuits', zones: 'Zones', stats: 'Floor stats', efficiency: 'Efficiency',
-};
-const TYPE_LABELS: Record<ZoneType, string> = { underfloor: 'Underfloor', radiator: 'Radiator', fan_coil: 'Fan coil' };
 const TYPE_ICONS: Record<ZoneType, { mdi: string; glyph: string }> = {
   underfloor: { mdi: 'mdi:heating-coil', glyph: '≋' },
   radiator: { mdi: 'mdi:radiator', glyph: '▥' },
   fan_coil: { mdi: 'mdi:fan', glyph: '✣' },
 };
-const CIRCUIT_LABELS: Record<Circuit, string> = { mixed: 'Mixed', direct: 'Unmixed' };
 /** Circuits-tab section title → the circuit whose zone count it shows. */
 const SECTION_CIRCUIT: Record<string, Circuit> = { 'Mixed circuit': 'mixed', 'Unmixed circuit': 'direct' };
 
@@ -55,6 +51,30 @@ export class HeatPump3dCardEditor extends LitElement {
   private _tab: TabId = 'heat_pump';
   /** Index of the expanded zone card, if any. */
   private _open: number | null = null;
+
+  /** Editor language: the config's `language`, else Home Assistant's (the card's quick switch does not apply here). */
+  private get _lang(): Lang {
+    return resolveLanguage({ config: this._config.language, hass: this.hass });
+  }
+
+  private _t(key: TKey, vars?: Record<string, string | number>): string {
+    return t(this._lang, key, vars);
+  }
+
+  /** A schema field with its label and option labels in the editor's language. */
+  private _field(f: FormField): FormField {
+    const options = f.selector.select?.options as { value: string; label: string; key?: TKey }[] | undefined;
+    return {
+      ...f,
+      label: f.key ? this._t(f.key) : f.label,
+      ...(options ? { selector: { ...f.selector, select: { ...f.selector.select,
+        options: options.map((o) => ({ value: o.value, label: o.key ? this._t(o.key) : o.label })) } } } : {}),
+    };
+  }
+
+  private _labels<T extends string>(values: readonly T[], prefix: string): Record<T, string> {
+    return Object.fromEntries(values.map((v) => [v, this._t(`${prefix}${v}` as TKey)])) as Record<T, string>;
+  }
 
   static styles = css`
     :host { display: block; max-width: 100%; overflow-x: hidden; }
@@ -112,6 +132,11 @@ export class HeatPump3dCardEditor extends LitElement {
     .row.stat { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 6px 0; }
   `;
 
+  /** Greek upper-case headings drop their accents only when the element knows its language. */
+  protected willUpdate(): void {
+    this.lang = this._lang;
+  }
+
   setConfig(config: unknown): void {
     this._config = (config && typeof config === 'object' ? config : {}) as Raw;
   }
@@ -152,19 +177,20 @@ export class HeatPump3dCardEditor extends LitElement {
       }
       this._commit(next);
     };
-    return html`<ha-form .hass=${this.hass} .data=${data} .schema=${fields.map((f) => f.field)}
+    return html`<ha-form .hass=${this.hass} .data=${data} .schema=${fields.map((f) => this._field(f.field))}
       .computeLabel=${(s: { label: string }) => s.label} @value-changed=${onChange}></ha-form>`;
   }
 
   /** Plain-input fallback for one TAB_FIELDS field when ha-form is not available. */
   private _plainField(f: TabField) {
     const v = this._value(f);
-    const sel = f.field.selector;
+    const field = this._field(f.field);
+    const sel = field.selector;
     let control;
     if (sel.entity) {
       control = this._entity(String(v ?? ''), sel.entity.domain, (x) => this.updateConfig(f.path, x || undefined));
     } else if (sel.boolean) {
-      return html`<label class="field check" data-field=${f.path.join('.')}>${f.field.label}<input type="checkbox" .checked=${v === true}
+      return html`<label class="field check" data-field=${f.path.join('.')}>${field.label}<input type="checkbox" .checked=${v === true}
         @change=${(e: Event) => this.updateConfig(f.path, (e.target as HTMLInputElement).checked)} /></label>`;
     } else if (sel.number) {
       control = html`<input type="number" .value=${v == null ? '' : String(v)} @change=${(e: Event) => {
@@ -178,7 +204,7 @@ export class HeatPump3dCardEditor extends LitElement {
         const s = (e.target as HTMLInputElement).value;
         this.updateConfig(f.path, f.list ? s.split(',').map((x) => x.trim()).filter(Boolean) : s || undefined); }} />`;
     }
-    return html`<label class="field" data-field=${f.path.join('.')}>${f.field.label}${control}</label>`;
+    return html`<label class="field" data-field=${f.path.join('.')}>${field.label}${control}</label>`;
   }
 
   private _entity(value: string, domain: string[], onPick: (v: string) => void) {
@@ -189,21 +215,21 @@ export class HeatPump3dCardEditor extends LitElement {
     return html`<input .value=${value} placeholder=${domain[0] + '.…'} @change=${(e: Event) => onPick((e.target as HTMLInputElement).value)} />`;
   }
 
-  private _help(label: string, explanation?: string, compact = false) {
+  private _help(label: string, explanation?: TKey, compact = false) {
     if (!explanation) return nothing;
     return html`<details class="entity-help">
-      <summary aria-label=${'Help: ' + label}><span class="help-icon" aria-hidden="true">?</span>
-        ${compact ? nothing : html`<span>${label} help</span>`}</summary>
-      <p class="help-box">${explanation}</p>
+      <summary aria-label=${this._t('ed.helpAria', { label })}><span class="help-icon" aria-hidden="true">?</span>
+        ${compact ? nothing : html`<span>${this._t('ed.help', { label })}</span>`}</summary>
+      <p class="help-box">${this._t(explanation)}</p>
     </details>`;
   }
 
   private _fieldWithHelp(f: TabField) {
     const explanation = !f.field.selector.entity ? undefined
-      : f.path[0] === 'entities' ? ENTITY_HELP[f.path[1] as RoleName]
-        : EXTRA_ENTITY_HELP[f.path.join('.')] ?? EXTRA_ENTITY_HELP[f.field.name];
+      : f.path[0] === 'entities' ? helpKey(String(f.path[1]))
+        : helpKey(f.path.join('.')) ?? helpKey(f.field.name);
     const control = this._haForm ? this._sectionForm([f]) : this._plainField(f);
-    return explanation ? html`<div class="form-with-help">${control}${this._help(f.field.label, explanation, true)}</div>` : control;
+    return explanation ? html`<div class="form-with-help">${control}${this._help(this._field(f.field).label, explanation, true)}</div>` : control;
   }
 
   private _sections(sections: TabSection[]) {
@@ -211,7 +237,7 @@ export class HeatPump3dCardEditor extends LitElement {
       const circuit = s.title ? SECTION_CIRCUIT[s.title] : undefined;
       const n = circuit ? zonesOnCircuit(this._config, circuit) : 0;
       return html`
-        ${s.title ? html`<h4><span>${s.title}</span>${circuit ? html`<span class="usage">used by ${n} ${n === 1 ? 'zone' : 'zones'}</span>` : nothing}</h4>` : nothing}
+        ${s.title ? html`<h4><span>${s.titleKey ? this._t(s.titleKey) : s.title}</span>${circuit ? html`<span class="usage">${this._t(n === 1 ? 'ed.usedBy.one' : 'ed.usedBy.many', { n })}</span>` : nothing}</h4>` : nothing}
         ${s.fields.map((f) => this._fieldWithHelp(f))}`;
     });
   }
@@ -229,9 +255,9 @@ export class HeatPump3dCardEditor extends LitElement {
   }
 
   private _tabBar() {
-    return html`<div role="tablist" aria-label="Card options" @keydown=${this._tabKey}>
+    return html`<div role="tablist" aria-label=${this._t('ed.tabs')} @keydown=${this._tabKey}>
       ${TABS.map((t) => html`<button role="tab" id="tab-${t}" aria-selected=${t === this._tab ? 'true' : 'false'}
-        aria-controls="panel" tabindex=${t === this._tab ? 0 : -1} @click=${() => this._selectTab(t)}>${TAB_LABELS[t]}</button>`)}
+        aria-controls="panel" tabindex=${t === this._tab ? 0 : -1} @click=${() => this._selectTab(t)}>${this._t(`ed.tab.${t}`)}</button>`)}
     </div>`;
   }
 
@@ -274,6 +300,7 @@ export class HeatPump3dCardEditor extends LitElement {
     const toggle = () => { this._open = open ? null : i; };
     const stop = (fn: () => void) => (e: Event) => { e.stopPropagation(); fn(); };
     const control = String(z.control ?? '');
+    const typeLabels = this._labels(ZONE_TYPES, 'ed.type.');
     // The header is a plain container: the expand toggle and the move/remove buttons are sibling <button>s, so none of
     // them is hidden inside another interactive element. Clicking the rest of the row also toggles (mouse convenience).
     return html`<div class="zone">
@@ -281,33 +308,33 @@ export class HeatPump3dCardEditor extends LitElement {
         <button type="button" class="zone-toggle" id="zone-toggle-${i}" aria-expanded=${open ? 'true' : 'false'}
           aria-controls=${open ? `zone-body-${i}` : nothing} @click=${stop(toggle)}>
           <span class="icon" aria-hidden="true">${this._icon(type)}</span>
-          <span class="text"><span class="name">${z.name || `Zone ${i + 1}`}</span>
-            <span class="sub">${TYPE_LABELS[type]} · ${this._config.template === 'direct' ? 'Primary' : CIRCUIT_LABELS[circuit]} circuit</span></span>
+          <span class="text"><span class="name">${z.name || this._t('common.zone', { n: i + 1 })}</span>
+            <span class="sub">${typeLabels[type]} · ${this._t(this._config.template === 'direct' ? 'ed.sub.primary' : `ed.sub.${circuit}`)}</span></span>
           <span class="chev" aria-hidden="true">${open ? '▾' : '▸'}</span>
         </button>
         <span class="btns">
-          <button type="button" title="Move up" aria-label="Move up" ?disabled=${i === 0} @click=${stop(() => this._move(i, -1))}>↑</button>
-          <button type="button" title="Move down" aria-label="Move down" ?disabled=${i === count - 1} @click=${stop(() => this._move(i, 1))}>↓</button>
-          <button type="button" title="Remove" aria-label="Remove" @click=${stop(() => this._remove(i))}>✕</button>
+          <button type="button" title=${this._t('ed.moveUp')} aria-label=${this._t('ed.moveUp')} ?disabled=${i === 0} @click=${stop(() => this._move(i, -1))}>↑</button>
+          <button type="button" title=${this._t('ed.moveDown')} aria-label=${this._t('ed.moveDown')} ?disabled=${i === count - 1} @click=${stop(() => this._move(i, 1))}>↓</button>
+          <button type="button" title=${this._t('ed.remove')} aria-label=${this._t('ed.remove')} @click=${stop(() => this._remove(i))}>✕</button>
         </span>
       </div>
       ${open ? html`<div class="zone-body" id="zone-body-${i}" role="region" aria-labelledby="zone-toggle-${i}">
-        <label class="field" data-zone-field="name">Name<input .value=${String(z.name ?? '')}
+        <label class="field" data-zone-field="name">${this._t('ed.name')}<input .value=${String(z.name ?? '')}
           @change=${(e: Event) => this._commit(setZoneField(this._config, i, 'name', (e.target as HTMLInputElement).value))} /></label>
-        <div class="field" data-zone-field="type">Type
-          ${this._segment(ZONE_TYPES, TYPE_LABELS, type, (t) => this._commit(setZoneType(this._config, i, t)))}</div>
-        ${this._config.template === 'direct' ? nothing : html`<div class="field" data-zone-field="circuit">Circuit
-          ${this._segment(CIRCUITS, CIRCUIT_LABELS, circuit, (v) => this._commit(setZoneField(this._config, i, 'circuit', v)))}</div>`}
-        <div class="field" data-zone-field="control">Control (valve, switch or thermostat)
-          ${this._help('Zone control', EXTRA_ENTITY_HELP.zone_control, true)}
+        <div class="field" data-zone-field="type">${this._t('ed.type')}
+          ${this._segment(ZONE_TYPES, typeLabels, type, (t) => this._commit(setZoneType(this._config, i, t)))}</div>
+        ${this._config.template === 'direct' ? nothing : html`<div class="field" data-zone-field="circuit">${this._t('ed.circuit')}
+          ${this._segment(CIRCUITS, this._labels(CIRCUITS, 'ed.circuit.'), circuit, (v) => this._commit(setZoneField(this._config, i, 'circuit', v)))}</div>`}
+        <div class="field" data-zone-field="control">${this._t('ed.control')}
+          ${this._help(this._t('ed.zoneControl'), 'help.zone_control', true)}
           ${this._entity(control, zoneEntityDomains(type), (v) => this._commit(setZoneField(this._config, i, 'control', v)))}</div>
-        ${type === 'fan_coil' ? html`<div class="field" data-zone-field="valve">Valve (optional)
-          ${this._help('Fan coil valve', EXTRA_ENTITY_HELP.zone_valve, true)}
+        ${type === 'fan_coil' ? html`<div class="field" data-zone-field="valve">${this._t('ed.valve')}
+          ${this._help(this._t('ed.fanCoilValve'), 'help.zone_valve', true)}
           ${this._entity(String(z.valve ?? ''), ['switch', 'valve', 'binary_sensor', 'input_boolean'], (v) => this._commit(setZoneField(this._config, i, 'valve', v)))}</div>` : nothing}
-        <div class="field" data-zone-field="temperature">Room temperature
-          ${this._help('Room temperature', EXTRA_ENTITY_HELP.zone_temperature, true)}
+        <div class="field" data-zone-field="temperature">${this._t('ed.roomTemp')}
+          ${this._help(this._t('ed.roomTemp'), 'help.zone_temperature', true)}
           ${this._entity(String(z.temperature ?? ''), ['sensor', 'climate'], (v) => this._commit(setZoneField(this._config, i, 'temperature', v)))}
-          ${control.startsWith('climate.') ? html`<p class="hint">Optional — taken from the thermostat</p>` : nothing}</div>
+          ${control.startsWith('climate.') ? html`<p class="hint">${this._t('ed.fromThermostat')}</p>` : nothing}</div>
       </div>` : nothing}
     </div>`;
   }
@@ -315,31 +342,31 @@ export class HeatPump3dCardEditor extends LitElement {
   private _zonesTab() {
     const zones = zonesOf(this._config);
     return html`
-      <p class="hint">One card per underfloor loop, radiator or fan coil. Tap a card to edit it.</p>
+      <p class="hint">${this._t('ed.zonesHint')}</p>
       ${zones.map((z, i) => this._zoneCard(z, i, zones.length))}
-      <button class="add" ?disabled=${zones.length >= MAX_ZONES} @click=${() => this._add()}>+ Add zone (${zones.length} of ${MAX_ZONES})</button>`;
+      <button class="add" ?disabled=${zones.length >= MAX_ZONES} @click=${() => this._add()}>${this._t('ed.addZone', { n: zones.length, max: MAX_ZONES })}</button>`;
   }
 
   private _statsTab() {
     const c = this._config;
     const stats: { entity: string; name?: string }[] = Array.isArray(c.statistics) ? c.statistics : [];
     return html`
-      <p class="hint">Up to ${MAX_STATISTICS} daily values, e.g. electricity today, heat produced today, space COP today.</p>
-      ${this._help('Statistic entity', EXTRA_ENTITY_HELP.statistic)}
+      <p class="hint">${this._t('ed.statsHint', { max: MAX_STATISTICS })}</p>
+      ${this._help(this._t('ed.statEntity'), 'help.statistic')}
       ${stats.map((s, i) => html`<div class="row stat">
         ${this._entity(s.entity ?? '', ['sensor', 'input_number'], (v) => this.updateConfig(['statistics', i, 'entity'], v))}
-        <input .value=${s.name ?? ''} placeholder="Name (optional)" @change=${(e: Event) => this.updateConfig(['statistics', i, 'name'], (e.target as HTMLInputElement).value || undefined)} />
-        <button title="Remove" aria-label="Remove" @click=${() => this._commit(removeStat(this._config, i))}>✕</button></div>`)}
-      <button class="add" ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(this._config))}>+ Add statistic</button>`;
+        <input .value=${s.name ?? ''} placeholder=${this._t('ed.statName')} @change=${(e: Event) => this.updateConfig(['statistics', i, 'name'], (e.target as HTMLInputElement).value || undefined)} />
+        <button title=${this._t('ed.remove')} aria-label=${this._t('ed.remove')} @click=${() => this._commit(removeStat(this._config, i))}>✕</button></div>`)}
+      <button class="add" ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(this._config))}>${this._t('ed.addStat')}</button>`;
   }
 
   private _sourceFields() {
     const source = this._config.source ?? 'heat_pump';
-    return html`<div class="field">Heat source
-      ${this._segment(HEAT_SOURCES, { heat_pump: 'Heat pump', boiler: 'Boiler', hybrid: 'Parallel hybrid' }, source,
+    return html`<div class="field">${this._t('ed.source')}
+      ${this._segment(HEAT_SOURCES, this._labels(HEAT_SOURCES, 'ed.source.'), source,
         (value) => this.updateConfig(['source'], value))}
-      ${source === 'boiler' ? html`<p class="hint">The wall-hung boiler feeds the separator's source side. With a cylinder, the boiler diverter sends its flow to the cylinder or the separator.</p>` : nothing}
-      ${source === 'hybrid' ? html`<p class="hint">The boiler feeds the space-heating loop alongside the heat pump. The optional cylinder is on the heat-pump branch.</p>` : nothing}
+      ${source === 'boiler' ? html`<p class="hint">${this._t('ed.source.boilerHint')}</p>` : nothing}
+      ${source === 'hybrid' ? html`<p class="hint">${this._t('ed.source.hybridHint')}</p>` : nothing}
     </div>
     ${source === 'heat_pump' ? nothing : this._sections(BOILER_FIELDS)}`;
   }
@@ -348,15 +375,15 @@ export class HeatPump3dCardEditor extends LitElement {
     return html`
       ${this._config.template === 'direct' ? html`<label class="field"><input type="checkbox" .checked=${this._config.inline_volumiser === true}
         @change=${(e: Event) => this.updateConfig(['inline_volumiser'], (e.target as HTMLInputElement).checked)} />
-        Inline volumiser on the shared return</label>` : html`<div class="field">Hydraulic separator
-        ${this._segment(SEPARATORS, SEPARATOR_LABELS,
+        ${this._t('ed.volumiser')}</label>` : html`<div class="field">${this._t('ed.separator')}
+        ${this._segment(SEPARATORS, this._labels(SEPARATORS, 'sep.'),
           SEPARATORS.includes(this._config.separator) ? this._config.separator : 'buffer',
           (value) => this.updateConfig(['separator'], value))}</div>`}
       ${this._config.template === 'separated' && this._config.separator !== 'header'
         ? this._sections(TAB_FIELDS.tanks.slice(1)) : nothing}
       <label class="field"><input type="checkbox" .checked=${this._config.dhw?.enabled === true}
         @change=${(e: Event) => this.updateConfig(['dhw', 'enabled'], (e.target as HTMLInputElement).checked)} />
-        Hot-water cylinder with a diverter valve</label>
+        ${this._t('ed.cylinder')}</label>
       ${this._config.dhw?.enabled === true ? this._sections(TAB_FIELDS.tanks.slice(0, 1)) : nothing}`;
   }
 
@@ -367,14 +394,14 @@ export class HeatPump3dCardEditor extends LitElement {
     const siblings = device ? Object.entries(this.hass?.entities ?? {})
       .filter(([, entry]) => entry.device_id === device) : [];
     const fields = [
-      { role: 'duty', label: 'Operating mode', domains: ['sensor', 'select', 'input_select'],
+      { role: 'duty', label: this._t('ed.quick.duty'), domains: ['sensor', 'select', 'input_select'],
         keys: ['operating_mode', 'operating_state', 'heat_pump_mode', 'duty'] },
-      { role: 'flow_temp', label: 'Supply water temperature', domains: ['sensor'],
+      { role: 'flow_temp', label: this._t('ed.quick.flow'), domains: ['sensor'],
         keys: ['flow_temperature', 'leaving_water_temperature', 'supply_temperature', 'supply_water_temperature'] },
     ] as const;
 
     return html`<section class="quick-setup">
-      <p class="hint">Pick either reading to get started. Add the other when it’s available.</p>
+      <p class="hint">${this._t('ed.quick.hint')}</p>
       ${fields.map(({ role, label, domains, keys }) => {
         const value = typeof entities[role] === 'string' ? entities[role] : '';
         const candidates = value ? [] : siblings.filter(([id, entry]) => {
@@ -386,18 +413,18 @@ export class HeatPump3dCardEditor extends LitElement {
         const suggestion = candidates.length === 1 ? candidates[0][0] : undefined;
         const reading = this.hass?.states[value];
         const shown = reading && !['unknown', 'unavailable'].includes(reading.state)
-          ? [reading.state, reading.attributes.unit_of_measurement].filter(Boolean).join(' ') : 'No reading';
+          ? [reading.state, reading.attributes.unit_of_measurement].filter(Boolean).join(' ') : this._t('ed.quick.noReading');
         return html`<div class="field" data-quick-field=${role}>
           <div class="form-with-help">
             <div>${label}
               ${this._entity(value, [...domains], (next) => this.updateConfig(['entities', role], next || undefined))}
             </div>
-            ${this._help(label, ENTITY_HELP[role], true)}
+            ${this._help(label, helpKey(role), true)}
           </div>
           ${value ? html`<p class="hint">${shown}</p>` : nothing}
           ${suggestion ? html`<button type="button" class="add"
             @click=${() => this.updateConfig(['entities', role], suggestion)}>
-            Use ${this.hass?.states[suggestion]?.attributes.friendly_name ?? suggestion}
+            ${this._t('ed.quick.use', { name: String(this.hass?.states[suggestion]?.attributes.friendly_name ?? suggestion) })}
           </button>` : nothing}
         </div>`;
       })}
@@ -411,27 +438,37 @@ export class HeatPump3dCardEditor extends LitElement {
       ${this._tabBar()}
       <div id="panel" role="tabpanel" aria-labelledby="tab-${t}">
         ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
-          : t === 'efficiency' ? html`<p class="hint">Choose heat and electricity counters for the same period and equipment. Use the water formula only for a water loop with paired supply and return probes.</p>${this._sections(TAB_FIELDS.efficiency)}`
+          : t === 'efficiency' ? html`<p class="hint">${this._t('ed.efficiencyHint')}</p>${this._sections(TAB_FIELDS.efficiency)}`
           : (this._config.template === 'direct' || isSchematicTemplate(this._config.template)) && t === 'tanks' ? this._schematicEquipment()
           : this._config.template === 'heating_only' && t === 'tanks'
             ? this._sections(TAB_FIELDS.tanks.filter((s) => s.title !== 'Hot water cylinder'))
           : this._config.template === 'direct' && t === 'circuits'
-            ? html`<p class="hint">All emitters use the primary circuit. Map its pump in the Heat pump tab.</p>`
+            ? html`<p class="hint">${this._t('ed.directCircuitsHint')}</p>`
             : html`${t === 'heat_pump' && this._config.template === 'separated' ? this._sourceFields() : nothing}
               ${this._sections(TAB_FIELDS[t])}`}
       </div>`;
+    const language = this._config.language === 'en' || this._config.language === 'el' ? this._config.language : 'auto';
     return html`
-      <div class="field">Display
-        ${this._segment(['status', 'plant'] as const, { status: 'Simple status', plant: 'Plant layout' }, view,
+      <div class="field">${this._t('ed.display')}
+        ${this._segment(['status', 'plant'] as const, this._labels(['status', 'plant'] as const, 'ed.view.'), view,
           (next) => this.updateConfig(['view'], next))}
       </div>
+      <label class="field language">${this._t('ed.language')}
+        <select .value=${language} @change=${(e: Event) => {
+          const v = (e.target as HTMLSelectElement).value;
+          this.updateConfig(['language'], v === 'auto' ? undefined : v);
+        }}>
+          ${(['auto', 'en', 'el'] as const).map((o) => html`<option value=${o} ?selected=${o === language}
+            lang=${o === 'el' ? 'el' : o === 'en' ? 'en' : nothing}>${this._t(`ed.language.${o}`)}</option>`)}
+        </select>
+      </label>
       <label class="field">
         <input type="checkbox" .checked=${this._config.overview === true}
           @change=${(event: Event) => this.updateConfig(['overview'], (event.currentTarget as HTMLInputElement).checked)}>
-        Show Overview and 24-hour history
+        ${this._t('ed.overview')}
       </label>
       ${view === 'status'
-        ? html`${this._quickSetup()}<details><summary>Additional readings and 3D options</summary>${tabs}</details>`
+        ? html`${this._quickSetup()}<details><summary>${this._t('ed.more')}</summary>${tabs}</details>`
         : tabs}`;
   }
 }

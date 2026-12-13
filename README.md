@@ -212,6 +212,20 @@ Open **Last 24 hours** to load recorded sensor readings and operating-mode chang
 
 With Overview enabled, **Runtime diagnostics** appears under **Last 24 hours** when you map any of the **Compressor running**, **Defrost active**, or **Auxiliary heat active** signals. Use entities that explicitly report on/off (also accepted as true/false or 1/0). Expand a signal for the timestamps of recorded off-to-on transitions. A signal already on at the start of the window contributes to active time without adding a start. Missing and unavailable intervals are shown as unknown. Recorder exclusions or unreported outages can limit what the card knows.
 
+## Language
+
+The card speaks English and Greek and follows your Home Assistant language: with Greek selected in your profile it shows in Greek, otherwise in English. Numbers follow the language (Greek uses a decimal comma).
+
+For a quick switch, select the language button next to **Reset view**, **Show 2D** and **Engineer view** (in the header on the simple status view). It shows the other language's code (**ΕΛ** or **EN**) and remembers the choice in this browser.
+
+To fix the language for everyone, choose it under **Language** in the visual editor or set it in YAML. The language button is then hidden.
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `language` | `auto` (default), `en`, `el` | `auto` follows Home Assistant and the card's language button; `en` or `el` always uses that language |
+
+Entity names, zone names and units are shown as you configured them.
+
 ## Editor field help
 
 Select **?** next to an entity field for an explanation of what it measures and which Home Assistant reading to choose. For example, **Return water temperature** is the water coming back into the heat pump. **Supply water temperature** is the water leaving it.
