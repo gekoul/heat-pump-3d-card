@@ -74,8 +74,8 @@ export const el: Record<TKey, string> = {
   'tile.compressor_starts': 'Εκκινήσεις συμπιεστή',
 
   'chip.outside': 'Εξωτερική',
-  'chip.flow': 'Προσαγωγή',
-  'chip.return': 'Επιστροφή',
+  'chip.flow': 'Προσαγ.',
+  'chip.return': 'Επιστρ.',
   'chip.flowCollector': 'Συλλ. προσαγωγής',
   'chip.returnCollector': 'Συλλ. επιστροφής',
   'chip.unmixed': 'Απευθ. κύκλωμα',
