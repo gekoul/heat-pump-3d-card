@@ -61,6 +61,23 @@ export const en = {
   'btn.show3d': 'Show 3D',
   'btn.retry3d': 'Retry 3D',
   'btn.engineer': 'Engineer view',
+  // Visible button text (Greek is shortened to fit beside the KPIs; the full phrase stays in title/aria-label)
+  'btn.resetView.short': 'Reset view',
+  'btn.show2d.short': 'Show 2D',
+  'btn.show3d.short': 'Show 3D',
+  'btn.engineer.short': 'Engineer view',
+
+  // Floor statistics tiles: well-known English names are shown in the card language; other names as configured
+  'tile.electricity_today': 'Electricity today',
+  'tile.energy_today': 'Energy today',
+  'tile.heat_produced_today': 'Heat produced today',
+  'tile.heat_today': 'Heat today',
+  'tile.space_cop_today': 'Space COP today',
+  'tile.cop_today': 'COP today',
+  'tile.space_heating_today': 'Space heating today',
+  'tile.hot_water_today': 'Hot water today',
+  'tile.runtime_today': 'Runtime today',
+  'tile.compressor_starts': 'Compressor starts',
 
   // 3D chips
   'chip.outside': 'Outside',

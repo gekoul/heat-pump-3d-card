@@ -55,3 +55,15 @@ describe('formatNumber', () => {
     expect(formatNumber(1234.5, 1, 'el')).toBe('1234,5');
   });
 });
+
+describe('short greek labels', () => {
+  it('keeps_crowded_chip_labels_short', () => {
+    expect(t('el', 'chip.hotWater')).toBe('ΖΝΧ');
+    expect(t('el', 'chip.flowCollector')).toBe('Συλλ. προσαγωγής');
+    expect(t('el', 'chip.returnCollector')).toBe('Συλλ. επιστροφής');
+    expect(t('el', 'chip.unmixed')).toBe('Απευθ. κύκλωμα');
+  });
+  it('english_buttons_keep_their_full_text', () => {
+    for (const k of ['resetView', 'show2d', 'show3d', 'engineer'] as const) expect(t('en', `btn.${k}.short`)).toBe(t('en', `btn.${k}`));
+  });
+});

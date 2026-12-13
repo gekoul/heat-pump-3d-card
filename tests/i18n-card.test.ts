@@ -65,7 +65,9 @@ describe('card language', () => {
     expect(text).toContain('COP θέρμανσης');
     expect(text).toContain('Ηλεκτρική ισχύς');
     expect(text).toContain('1,62');
-    expect(card.shadowRoot!.textContent).toContain('Επαναφορά προβολής');
+    // short Greek button text beside the KPIs; the full phrase stays in title and aria-label
+    const buttons = [...card.shadowRoot!.querySelectorAll('.view-actions button')].map((b) => [b.textContent!.trim(), b.getAttribute('title')]);
+    expect(buttons.slice(0, 3)).toEqual([['Επαναφορά', 'Επαναφορά προβολής'], ['2D', 'Προβολή 2D'], ['Μηχανικός', 'Προβολή μηχανικού']]);
     expect(card.shadowRoot!.querySelector('ha-card')?.getAttribute('lang')).toBe('el');
   });
 
@@ -121,6 +123,14 @@ describe('greek formatting and state', () => {
     expect(formatCop(3.456, 'el')).toBe('3,46');
     expect(formatStat(12.46, 'kWh', null, 'el')).toBe('12,5 kWh');
     expect(formatTemp(46.24)).toBe('46.2 °C');
+  });
+  it('translates_well_known_tile_names_only', () => {
+    const cfg = validateConfig({ ...CONFIG, statistics: [
+      { entity: 'sensor.hp_power', name: 'Electricity today' }, { entity: 'sensor.hp_flow', name: 'Space COP today' },
+      { entity: 'sensor.hp_flow', name: 'My own tile' },
+    ] });
+    expect(deriveState(cfg, hass('el'), 'el').stats.map((s) => s.name)).toEqual(['Ρεύμα σήμερα', 'COP χώρων σήμερα', 'My own tile']);
+    expect(deriveState(cfg, hass('en')).stats.map((s) => s.name)).toEqual(['Electricity today', 'Space COP today', 'My own tile']);
   });
   it('derive_writes_greek_labels_and_reasons', () => {
     const cfg = validateConfig(CONFIG);

@@ -3,7 +3,7 @@ import type { HomeAssistant } from '../types';
 import { readPeriodCop, type PeriodCop } from './efficiency';
 import { readControl } from './control';
 import { readNumber, readOnOff, readStat, readText } from './read';
-import { formatNumber, t, type Lang, type TKey } from '../i18n';
+import { formatNumber, t, tileName, type Lang, type TKey } from '../i18n';
 
 export type Mode = 'heating' | 'cooling' | 'dhw' | 'circulating' | 'defrost' | 'auxiliary' | 'idle' | 'unknown';
 
@@ -220,7 +220,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
 
   const stats = cfg.statistics.map((st) => {
     const r = readStat(hass, st.entity);
-    return { name: st.name ?? r.name ?? st.entity, value: r.value, unit: r.unit, text: r.text };
+    return { name: tileName(st.name ?? r.name ?? st.entity, lang), value: r.value, unit: r.unit, text: r.text };
   });
 
   // KPIs.

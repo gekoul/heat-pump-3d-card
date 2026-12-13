@@ -39,6 +39,10 @@ export class Hp3dHud extends LitElement {
     .eng .row { display: flex; justify-content: space-between; gap: 10px; }
     .eng .sec { margin: 6px 0 2px; font: 600 9.5px system-ui, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; color: #6f7c97; }
     .eng .sec:first-child { margin-top: 0; }
+    /* Medium cards: the card's buttons sit in the bottom-right corner; keep the engineer panel clear of them. */
+    @container (max-width: 960px) {
+      .eng { max-height: calc(100% - 150px); }
+    }
     /* Narrow cards: smaller KPIs on one line; the mode pill drops below them (the card puts its buttons under the pill). */
     @container (max-width: 520px) {
       .top { left: 14px; top: 12px; gap: 16px; }

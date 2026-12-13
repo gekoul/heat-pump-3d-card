@@ -57,3 +57,12 @@ export function formatNumber(n: number, digits: number, lang: string = 'en'): st
   }
   return f.format(n);
 }
+
+const TILE_NAMES: ReadonlyMap<string, TKey> = new Map(
+  (Object.keys(en) as TKey[]).filter((k) => k.startsWith('tile.')).map((k) => [en[k].toLowerCase(), k]),
+);
+/** A floor tile's name in `lang` when it is one of the well-known English names; any other name is kept as configured. */
+export function tileName(name: string, lang: string): string {
+  const key = TILE_NAMES.get(name.trim().toLowerCase());
+  return key ? t(lang, key) : name;
+}

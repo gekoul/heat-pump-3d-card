@@ -125,6 +125,10 @@ export class HeatPump3dCard extends LitElement {
     .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
     .stage .chip.pair b { display: block; } .stage .chip.pair b.hot { color: #ffb27a; } .stage .chip.pair b.cold { color: #8cc8ff; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
+    /* Medium cards: the button row would reach the KPI row, so it moves to the bottom-right corner. */
+    @container (max-width: 960px) {
+      .view-actions { top: auto; bottom: 8px; right: 8px; max-width: calc(100% - 16px); }
+    }
     /* Narrow cards (phones): value-only chips, no secondary chips, and the button row wrapped below the KPIs. */
     @container (max-width: 520px) {
       .stage .chip { padding: 2px 6px; font-size: 10px; }
@@ -506,8 +510,9 @@ export class HeatPump3dCard extends LitElement {
         ${this._languageButton()}</div>
       ${bufferedFallback ? html`<div class="notice">
         ${this._error ? html`<p role="status">${tr('status.unavailable3d', { error: this._error })}</p>` : nothing}
-        <button type="button" class="view-button" @click=${() => this._setSchematic(false)}>
-          ${tr(this._error ? 'btn.retry3d' : 'btn.show3d')}</button>
+        <button type="button" class="view-button" title=${tr(this._error ? 'btn.retry3d' : 'btn.show3d')}
+          aria-label=${tr(this._error ? 'btn.retry3d' : 'btn.show3d')} @click=${() => this._setSchematic(false)}>
+          ${tr(this._error ? 'btn.retry3d' : 'btn.show3d.short')}</button>
       </div>` : nothing}
       ${mode ? html`<p>${mode}</p>` : nothing}
       ${available.length ? html`<dl class="readings">
@@ -544,9 +549,12 @@ export class HeatPump3dCard extends LitElement {
         <${hudTag} .state=${this._state} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
         ${this._setupHint()}
         <div class="view-actions">
-          <button type="button" class="view-button" @click=${() => this._engine?.resetView()}>${t(l, 'btn.resetView')}</button>
-          <button type="button" class="view-button" @click=${() => this._setSchematic(true)}>${t(l, 'btn.show2d')}</button>
-          <button type="button" class="view-button" aria-pressed=${this._engineer} @click=${() => this._toggleEngineer()}>${t(l, 'btn.engineer')}</button>
+          <button type="button" class="view-button" title=${t(l, 'btn.resetView')} aria-label=${t(l, 'btn.resetView')}
+            @click=${() => this._engine?.resetView()}>${t(l, 'btn.resetView.short')}</button>
+          <button type="button" class="view-button" title=${t(l, 'btn.show2d')} aria-label=${t(l, 'btn.show2d')}
+            @click=${() => this._setSchematic(true)}>${t(l, 'btn.show2d.short')}</button>
+          <button type="button" class="view-button" title=${t(l, 'btn.engineer')} aria-label=${t(l, 'btn.engineer')}
+            aria-pressed=${this._engineer} @click=${() => this._toggleEngineer()}>${t(l, 'btn.engineer.short')}</button>
           ${this._languageButton()}
         </div>
       </div>

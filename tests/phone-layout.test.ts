@@ -66,3 +66,13 @@ describe('phone layout', () => {
     expect(css).toMatch(/\.chip\.pair b\s*\{\s*display:\s*block/);
   });
 });
+
+describe('medium layout', () => {
+  it('moves_the_button_row_off_the_kpi_row_on_medium_cards', () => {
+    const css = cssOf((HeatPump3dCard as unknown as { styles: unknown }).styles);
+    const q = css.slice(css.indexOf('@container (max-width: 960px)'));
+    expect(q).toMatch(/\.view-actions\s*\{[^}]*bottom:\s*8px/);
+    const hud = cssOf((Hp3dHud as unknown as { styles: unknown }).styles);
+    expect(hud.slice(hud.indexOf('@container (max-width: 960px)'))).toMatch(/\.eng\s*\{[^}]*max-height:\s*calc\(100% - 150px\)/);
+  });
+});
