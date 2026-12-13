@@ -1,6 +1,7 @@
 import { COP_PERIODS, type CopPeriod, type HeatPumpCardConfig } from '../config';
 import type { HomeAssistant } from '../types';
 import { readNumber, readStat } from './read';
+import { t, type Lang } from '../i18n';
 
 export interface PeriodCop {
   period: CopPeriod;
@@ -11,7 +12,7 @@ export interface PeriodCop {
   detail: string;
 }
 
-export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeAssistant): PeriodCop[] {
+export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeAssistant, lang: Lang = 'en'): PeriodCop[] {
   return COP_PERIODS.flatMap((period) => {
     const pair = cfg.periods[period];
     if (!pair) return [];
@@ -38,16 +39,16 @@ export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeA
     const matchingReset = Math.abs(heatReset - electricityReset) < 1000;
     let detail: string;
     let cop: number | null = null;
-    if (!pair.heat || !pair.electricity) detail = 'Select both energy counters';
-    else if (pair.heat === pair.electricity) detail = 'Use separate heat and electricity counters';
-    else if (heatKwh === null || electricityKwh === null) detail = 'A reading is unavailable or has incompatible energy units';
-    else if (heat?.attributes.status === 'paused' || electricity?.attributes.status === 'paused') detail = 'A meter is paused';
-    else if (verifiedReset && !matchingReset) detail = 'Meters started their periods at different times';
-    else if (heatKwh < 0 || electricityKwh <= 0) detail = 'Needs nonnegative heating energy and positive electricity';
+    if (!pair.heat || !pair.electricity) detail = t(lang, 'effd.selectBoth');
+    else if (pair.heat === pair.electricity) detail = t(lang, 'effd.separate');
+    else if (heatKwh === null || electricityKwh === null) detail = t(lang, 'effd.unavailable');
+    else if (heat?.attributes.status === 'paused' || electricity?.attributes.status === 'paused') detail = t(lang, 'effd.paused');
+    else if (verifiedReset && !matchingReset) detail = t(lang, 'effd.resetMismatch');
+    else if (heatKwh < 0 || electricityKwh <= 0) detail = t(lang, 'effd.needsPositive');
     else {
       const ratio = heatKwh / electricityKwh;
       if (Number.isFinite(ratio)) cop = ratio;
-      detail = cop === null ? 'Ratio out of range' : verifiedReset ? 'Matching meter reset times' : 'Period timing supplied by configuration';
+      detail = cop === null ? t(lang, 'effd.outOfRange') : verifiedReset ? t(lang, 'effd.matching') : t(lang, 'effd.configured');
     }
     return [{ period, cop, heatKwh, electricityKwh, detail, ...(cost ? { cost } : {}) }];
   });

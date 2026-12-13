@@ -1,5 +1,6 @@
 import type { HomeAssistant } from '../types';
 import { readOnOff } from './read';
+import { t, type Lang } from '../i18n';
 
 export interface ControlReading {
   demand: boolean | null;
@@ -11,7 +12,6 @@ export interface ControlReading {
   detail: string;
 }
 
-const NONE: ControlReading = { demand: null, fan: null, temp: null, detail: 'no data' };
 
 function num(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
@@ -31,7 +31,8 @@ function fanModeLevel(mode: unknown): number {
 }
 
 /** Reads a zone's control entity (thermostat, fan, switch, numeric sensor) into demand / fan level / room temp. */
-export function readControl(hass: HomeAssistant, entityId: string | undefined): ControlReading {
+export function readControl(hass: HomeAssistant, entityId: string | undefined, lang: Lang = 'en'): ControlReading {
+  const NONE: ControlReading = { demand: null, fan: null, temp: null, detail: t(lang, 'common.noData') };
   if (!entityId) return { ...NONE };
   const e = hass.states[entityId];
   if (!e) return { ...NONE };
@@ -60,10 +61,10 @@ export function readControl(hass: HomeAssistant, entityId: string | undefined): 
   if (domain === 'fan') {
     const on = readOnOff(hass, entityId);
     if (on === null) return { ...NONE };
-    if (!on) return { demand: false, fan: 0, temp: null, detail: 'fan off' };
+    if (!on) return { demand: false, fan: 0, temp: null, detail: t(lang, 'ctl.fanOff') };
     const pct = num(e.attributes.percentage);
     const fan = pct === null ? 2 / 3 : Math.min(1, Math.max(0, pct / 100));
-    return { demand: true, fan, temp: null, detail: pct === null ? 'fan on' : `fan on ${pct} %` };
+    return { demand: true, fan, temp: null, detail: pct === null ? t(lang, 'ctl.fanOn') : t(lang, 'ctl.fanOnPct', { pct }) };
   }
 
   if (domain === 'sensor' || domain === 'input_number') {
@@ -72,13 +73,13 @@ export function readControl(hass: HomeAssistant, entityId: string | undefined): 
       // v0.1.0 read zone entities as on/off/open/closed: keep accepting those text states
       const on = readOnOff(hass, entityId);
       if (on === null) return { ...NONE };
-      return { demand: on, fan: on ? 2 / 3 : 0, temp: null, detail: `${domain} ${on ? 'on' : 'off'}` };
+      return { demand: on, fan: on ? 2 / 3 : 0, temp: null, detail: t(lang, 'ctl.domain', { domain, state: t(lang, on ? 'why.on' : 'why.off') }) };
     }
-    return { demand: n > 0, fan: Math.min(1, Math.max(0, n / 100)), temp: null, detail: `sensor ${n}` };
+    return { demand: n > 0, fan: Math.min(1, Math.max(0, n / 100)), temp: null, detail: t(lang, 'ctl.sensor', { value: n }) };
   }
 
   // switch, binary_sensor, input_boolean, valve and anything else
   const on = readOnOff(hass, entityId);
   if (on === null) return { ...NONE };
-  return { demand: on, fan: on ? 2 / 3 : 0, temp: null, detail: `${domain} ${on ? 'on' : 'off'}` };
+  return { demand: on, fan: on ? 2 / 3 : 0, temp: null, detail: t(lang, 'ctl.domain', { domain, state: t(lang, on ? 'why.on' : 'why.off') }) };
 }

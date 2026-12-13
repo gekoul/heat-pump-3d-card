@@ -54,6 +54,8 @@ export interface HeatPumpCardConfig {
   template: TemplateId;
   view: 'status' | 'plant';
   overview?: boolean;
+  /** Card language: 'auto' follows Home Assistant (and the card's language button). */
+  language: 'auto' | 'en' | 'el';
   preset: string;
   unit: { kind: 'split' | 'monobloc' };
   dhw: { litres: number; immersion: boolean; enabled: boolean };
@@ -207,6 +209,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     template: r.template,
     view: r.view === 'status' ? 'status' : 'plant',
     overview: r.overview === true,
+    language: r.language === 'en' || r.language === 'el' ? r.language : 'auto',
     preset: typeof r.preset === 'string' ? r.preset : 'generic',
     unit: { kind: obj(r.unit).kind === 'monobloc' ? 'monobloc' : 'split' },
     dhw: {

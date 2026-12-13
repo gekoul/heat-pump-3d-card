@@ -1,15 +1,22 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { HUD_TAG } from '../identity';
 import type { PlantState } from '../state/derive';
-import { formatCop, formatHeat, heatKpi, formatPower, formatTemp, MODE_LABEL } from './format';
+import { formatCop, formatHeat, heatKpi, formatPower, formatTemp, modeLabel } from './format';
+import { formatNumber, t, type Lang, type TKey } from '../i18n';
+
+/** Engineer-view row titles for the rule explanations. */
+const REASON_LABEL: Record<string, TKey> = {
+  compressor: 'eng.compressor', primary: 'eng.primary', diverter: 'eng.diverter', mode: 'eng.mode', secondary: 'eng.secondary',
+};
 
 /** Overlay: three headline numbers, the mode pill and (optionally) the engineer panel. */
 export class Hp3dHud extends LitElement {
-  static properties = { state: { attribute: false }, engineer: { type: Boolean }, parts: { attribute: false } };
+  static properties = { state: { attribute: false }, engineer: { type: Boolean }, parts: { attribute: false }, lang: { type: String, reflect: true } };
   state?: PlantState;
   /** Which tanks the plant has (from plantParts); unset means both, as on a Buffered plant. */
   parts?: { buffer: boolean; cylinder: boolean };
   engineer = false;
+  lang: Lang = 'en';
 
   static styles = css`
     :host { position: absolute; inset: 0; pointer-events: none; color: #e9eef8;
@@ -32,6 +39,10 @@ export class Hp3dHud extends LitElement {
     .eng .row { display: flex; justify-content: space-between; gap: 10px; }
     .eng .sec { margin: 6px 0 2px; font: 600 9.5px system-ui, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; color: #6f7c97; }
     .eng .sec:first-child { margin-top: 0; }
+    /* Medium cards: the card's buttons sit in the bottom-right corner; keep the engineer panel clear of them. */
+    @container (max-width: 960px) {
+      .eng { max-height: calc(100% - 150px); }
+    }
     /* Narrow cards: smaller KPIs on one line; the mode pill drops below them (the card puts its buttons under the pill). */
     @container (max-width: 520px) {
       .top { left: 14px; top: 12px; gap: 16px; }
@@ -45,26 +56,28 @@ export class Hp3dHud extends LitElement {
   render() {
     const s = this.state;
     if (!s) return nothing;
-    const heat = heatKpi(s.mode, s.kpi.heatKw);
+    const l = this.lang;
+    const tr = (key: TKey, vars?: Record<string, string | number>) => t(l, key, vars);
+    const heat = heatKpi(s.mode, s.kpi.heatKw, l);
     return html`
       <div class="top">
-        <div class="heat"><div class="n">${formatHeat(heat.kw)}${heat.kw === null ? nothing : html`<small>kW</small>`}</div><div class="l">${s.kpi.heatEstimated ? 'Estimated ' : ''}${heat.label}</div></div>
-        <div><div class="n">${formatCop(s.kpi.cop)}</div><div class="l">${s.kpi.cop !== null && s.kpi.copReported ? 'Reported COP' : 'Heating COP'}</div></div>
-        <div><div class="n">${formatPower(s.kpi.powerKw)}</div><div class="l">Electricity in</div></div>
+        <div class="heat"><div class="n">${formatHeat(heat.kw, l)}${heat.kw === null ? nothing : html`<small>kW</small>`}</div><div class="l">${s.kpi.heatEstimated ? tr('kpi.estimated', { label: heat.label }) : heat.label}</div></div>
+        <div><div class="n">${formatCop(s.kpi.cop, l)}</div><div class="l">${tr(s.kpi.cop !== null && s.kpi.copReported ? 'kpi.reportedCop' : 'kpi.heatingCop')}</div></div>
+        <div><div class="n">${formatPower(s.kpi.powerKw, l)}</div><div class="l">${tr('kpi.electricityIn')}</div></div>
       </div>
-      <div class="pill ${s.mode}"><i></i>${MODE_LABEL[s.mode] ?? s.mode}</div>
+      <div class="pill ${s.mode}"><i></i>${modeLabel(s.mode, l)}</div>
       ${this.engineer ? html`<div class="eng">
-        <div class="sec">Energy</div>
-        <div class="row"><b>Electricity in</b><span>${formatPower(s.kpi.powerKw)} · ${s.reasons.power ?? ''}</span></div>
-        <div class="row"><b>Heat out</b><span>${s.kpi.heatKw === null ? '—' : `${s.kpi.heatKw.toFixed(2)} kW`} · ${s.reasons.heat ?? 'no source'}</span></div>
-        <div class="row"><b>COP</b><span>${formatCop(s.kpi.cop)} · ${s.reasons.cop ?? ''}</span></div>
-        <div class="sec">Rules</div>
+        <div class="sec">${tr('eng.energy')}</div>
+        <div class="row"><b>${tr('kpi.electricityIn')}</b><span>${formatPower(s.kpi.powerKw, l)} · ${s.reasons.power ?? ''}</span></div>
+        <div class="row"><b>${tr('eng.heatOut')}</b><span>${s.kpi.heatKw === null ? '—' : `${formatNumber(s.kpi.heatKw, 2, l)} kW`} · ${s.reasons.heat ?? tr('eng.noSource')}</span></div>
+        <div class="row"><b>COP</b><span>${formatCop(s.kpi.cop, l)} · ${s.reasons.cop ?? ''}</span></div>
+        <div class="sec">${tr('eng.rules')}</div>
         ${Object.entries(s.reasons).filter(([k]) => !['power', 'heat', 'cop', 'direct'].includes(k) && !k.startsWith('zone:'))
-          .map(([k, v]) => html`<div class="row"><b>${k}</b><span>${v}</span></div>`)}
-        <div class="row"><b>ΔT</b><span>${s.temps.flow !== null && s.temps.ret !== null ? `${(s.temps.flow - s.temps.ret).toFixed(1)} K` : 'no data'}</span></div>
-        ${this.parts?.cylinder === false ? nothing : html`<div class="row"><b>cylinder bottom</b><span>${formatTemp(s.temps.dhwBottom)}</span></div>`}
-        ${this.parts?.buffer === false ? nothing : html`<div class="row"><b>buffer bottom</b><span>${formatTemp(s.temps.bufBottom)}</span></div>`}
-        ${s.reasons.direct !== undefined ? html`<div class="row"><b>unmixed circuit</b><span>${s.reasons.direct}</span></div>` : nothing}
+          .map(([k, v]) => html`<div class="row"><b>${REASON_LABEL[k] ? tr(REASON_LABEL[k]) : k}</b><span>${v}</span></div>`)}
+        <div class="row"><b>ΔT</b><span>${s.temps.flow !== null && s.temps.ret !== null ? `${formatNumber(s.temps.flow - s.temps.ret, 1, l)} K` : tr('common.noData')}</span></div>
+        ${this.parts?.cylinder === false ? nothing : html`<div class="row"><b>${tr('eng.cylinderBottom')}</b><span>${formatTemp(s.temps.dhwBottom, l)}</span></div>`}
+        ${this.parts?.buffer === false ? nothing : html`<div class="row"><b>${tr('eng.bufferBottom')}</b><span>${formatTemp(s.temps.bufBottom, l)}</span></div>`}
+        ${s.reasons.direct !== undefined ? html`<div class="row"><b>${tr('eng.unmixed')}</b><span>${s.reasons.direct}</span></div>` : nothing}
         ${s.zones.map((z, i) => html`<div class="row"><b>${z.name}</b><span>${z.label} · ${s.reasons[`zone:${i}`] ?? ''}</span></div>`)}
       </div>` : nothing}
     `;

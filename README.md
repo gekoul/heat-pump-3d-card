@@ -1,5 +1,7 @@
 # Heat Pump 3D Card
 
+**English** | [Ελληνικά](./README.el.md)
+
 A Home Assistant dashboard card that shows a heating installation as an interactive 3D cutaway, animated from your sensors. It draws buffered, direct-to-emitter, heating-only and hydraulically separated plants, with a split or monobloc heat pump, a gas boiler or a parallel hybrid. The scene includes the outdoor and indoor units, hot-water cylinder, buffer tank or low-loss header, valves, pumps, and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation, and **Show 2D** opens a schematic of the same plant.
 
 <img width="1790" height="738" alt="image" src="https://github.com/user-attachments/assets/2758efd1-7fce-412a-88de-f5c8be6b36b9" />
@@ -209,6 +211,20 @@ Open **Last 24 hours** to load recorded sensor readings and operating-mode chang
 [Home Assistant History](https://www.home-assistant.io/integrations/history/)
 
 With Overview enabled, **Runtime diagnostics** appears under **Last 24 hours** when you map any of the **Compressor running**, **Defrost active**, or **Auxiliary heat active** signals. Use entities that explicitly report on/off (also accepted as true/false or 1/0). Expand a signal for the timestamps of recorded off-to-on transitions. A signal already on at the start of the window contributes to active time without adding a start. Missing and unavailable intervals are shown as unknown. Recorder exclusions or unreported outages can limit what the card knows.
+
+## Language
+
+The card speaks English and Greek and follows your Home Assistant language: with Greek selected in your profile it shows in Greek, otherwise in English. Numbers follow the language (Greek uses a decimal comma).
+
+For a quick switch, select the language button next to **Reset view**, **Show 2D** and **Engineer view** (in the header on the simple status view). It shows the other language's code (**ΕΛ** or **EN**) and remembers the choice in this browser.
+
+To fix the language for everyone, choose it under **Language** in the visual editor or set it in YAML. The language button is then hidden.
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `language` | `auto` (default), `en`, `el` | `auto` follows Home Assistant and the card's language button; `en` or `el` always uses that language |
+
+Entity names, zone names and units are shown as you configured them. Floor-stat tiles with common English names (such as *Electricity today*, *Space COP today* or *Runtime today*) are shown in the card's language; any other tile name stays as you wrote it.
 
 ## Editor field help
 
