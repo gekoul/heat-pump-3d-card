@@ -23,7 +23,7 @@ export function zonesOf(c: Raw): Raw[] {
 }
 
 /** Write `zones` and drop the legacy keys, so the editor only ever saves the new shape. */
-function withZones(c: Raw, zones: Raw[]): Raw {
+export function withZones(c: Raw, zones: Raw[]): Raw {
   const { emitters: _e, ...rest } = c;
   const { zones: _z, zone_temps: _t, ...ent } = (c.entities ?? {}) as Raw;
   return { ...rest, entities: ent, zones };

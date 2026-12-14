@@ -9,7 +9,8 @@ export interface HassEntity {
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
   callWS?<T>(message: Record<string, unknown>): Promise<T>;
-  entities?: Record<string, { device_id?: string | null; translation_key?: string | null }>;
+  entities?: Record<string, { device_id?: string | null; translation_key?: string | null; platform?: string | null }>;
+  devices?: Record<string, { name?: string | null; name_by_user?: string | null; manufacturer?: string | null; model?: string | null }>;
   config?: { unit_system?: { temperature?: string } };
   /** Home Assistant's UI language, e.g. 'en' or 'el'. */
   language?: string;
