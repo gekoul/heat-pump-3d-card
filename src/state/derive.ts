@@ -33,7 +33,9 @@ export interface PlantState {
     /** Direct circuit flow temperature (`circuits.direct.flow_temp`). */
     direct: number | null;
   };
-  kpi: { heatKw: number | null; heatEstimated?: boolean; copReported?: boolean; cop: number | null; powerKw: number | null };
+  kpi: { heatKw: number | null; heatEstimated?: boolean; copReported?: boolean; cop: number | null; powerKw: number | null;
+    /** Which headline numbers have a configured source (minimum mode hides the rest). Unset: show all. */
+    available?: KpiAvailability };
   boiler?: { running: boolean | null; pump: boolean | null; supply: number | null; ret: number | null;
     fuelKwh: number | null; electricityKw: number | null };
   efficiency?: { periods: PeriodCop[]; scope?: string; defrost: HeatPumpCardConfig['efficiency']['defrost'] };
@@ -55,6 +57,21 @@ const DUTY_MODE: Record<string, Mode> = {
 /** Resolves a rule's `entity` (a role name like 'power', or a literal entity id). */
 function resolve(cfg: HeatPumpCardConfig, roleOrId: string): string | undefined {
   return roleOrId.includes('.') ? roleOrId : cfg.entities[roleOrId as RoleName];
+}
+
+export interface KpiAvailability { heat: boolean; cop: boolean; power: boolean }
+
+/** Whether each headline number can ever show a value with this config (not whether it has one right now). */
+export function kpiAvailability(cfg: HeatPumpCardConfig): KpiAvailability {
+  const e = cfg.entities;
+  const hasHeatPump = cfg.source !== 'boiler';
+  const allowHeatPumpCop = hasHeatPump && (cfg.source !== 'hybrid' || cfg.efficiency.heat_pump_only);
+  const temps = !!e.flow_temp && !!e.return_temp;
+  const measuredHeat = !!e.heat_output || (cfg.efficiency.water && !!e.primary_flow_rate && temps);
+  const heat = hasHeatPump && (measuredHeat || (cfg.rules.flow_rate_lpm !== undefined && temps));
+  const power = hasHeatPump && !!e.power;
+  const cop = allowHeatPumpCop && (!!e.cop || (measuredHeat && power));
+  return { heat, cop, power };
 }
 
 export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: Lang = 'en'): PlantState {
@@ -258,5 +275,5 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
     ...reading, cop: null, detail: tr('effd.hpOnly'),
   })), scope, defrost };
   return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps,
-    kpi: { heatKw, heatEstimated, copReported, cop, powerKw }, boiler, efficiency, reasons, lang };
+    kpi: { heatKw, heatEstimated, copReported, cop, powerKw, available: kpiAvailability(cfg) }, boiler, efficiency, reasons, lang };
 }

@@ -19,12 +19,13 @@ import type { HomeAssistant } from '../src/types';
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 type Card = HTMLElement & { setConfig(c: unknown): void; hass: HomeAssistant; updateComplete: Promise<unknown> };
 
-const CONFIG = { template: 'buffered', entities: { power: 'sensor.hp_power', flow_temp: 'sensor.hp_flow' } };
+const CONFIG = { template: 'buffered', entities: { power: 'sensor.hp_power', heat_output: 'sensor.hp_heat', flow_temp: 'sensor.hp_flow' } };
 const hass = (language: string): HomeAssistant => ({
   language,
   states: {
     'sensor.hp_power': { entity_id: 'sensor.hp_power', state: '1620', attributes: { unit_of_measurement: 'W' } },
     'sensor.hp_flow': { entity_id: 'sensor.hp_flow', state: '34.1', attributes: { unit_of_measurement: '°C' } },
+    'sensor.hp_heat': { entity_id: 'sensor.hp_heat', state: '4860', attributes: { unit_of_measurement: 'W' } },
   },
 });
 
