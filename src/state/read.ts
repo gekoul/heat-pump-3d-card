@@ -3,7 +3,7 @@ import type { HomeAssistant } from '../types';
 export type NumberKind = 'power_w' | 'temp_c' | 'unitless' | 'energy_kwh' | 'flow_lpm';
 
 /** Strict numeric parse: rejects '', 'unavailable', 'unknown', '23,5', '12abc'. */
-function parseStrict(s: string): number | null {
+export function parseStrict(s: string): number | null {
   const t = s.trim();
   if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t)) return null;
   const n = Number(t);

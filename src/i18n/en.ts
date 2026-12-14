@@ -480,6 +480,21 @@ export const en = {
   'help.zone_valve': 'An on/off indication of whether the fan-coil water valve is open. Leave this blank only if the coil does not have a separate water valve to map.',
   'help.zone_temperature': 'The actual temperature in this room or zone. Choose a room temperature sensor or a thermostat that reports its current reading.',
   'help.statistic': 'An existing Home Assistant reading to show as a tile, such as electricity today, compressor starts, or daily COP. The tile displays the entity as supplied.',
+  'check.ok': 'Working',
+  'check.offline': 'Offline: Home Assistant has no reading right now',
+  'check.wrongUnit': 'Unit “{unit}” is not one the card understands for this reading',
+  'check.wrongValue': 'Value “{value}” is not one the card understands here',
+  'check.missingDetail': 'Entity not found: it may be disabled or renamed',
+  'check.notSet': 'Not set',
+  'check.status.ok': 'OK',
+  'check.status.offline': 'Offline',
+  'check.status.wrong_unit': 'Check',
+  'check.status.missing': 'Missing',
+  'check.status.not_set': 'Not set',
+  'check.hint': 'How each sensor looks to the card right now.',
+  'ed.tab.check': 'Check',
+  'banner.attention1': '1 sensor needs attention: open the card editor',
+  'banner.attention': '{n} sensors need attention: open the card editor',
 } as const;
 
 export type TKey = keyof typeof en;
