@@ -8,6 +8,11 @@ import {
 } from '../config';
 import { resolveLanguage, t, type Lang, type TKey } from '../i18n';
 import { checkSetup, type CheckRow } from '../state/check';
+import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
+import { WIZARD_TAG } from '../identity';
+import './wizard';
+
+const wizardTag = unsafeStatic(WIZARD_TAG);
 import {
   addStat, addZone, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
   zoneEntityDomains, zonesOf, zonesOnCircuit, type FormField, type Path, type TabField, type TabId, type TabSection,
@@ -45,7 +50,24 @@ function effectiveDefault(c: Raw, path: Path): unknown {
 export class HeatPump3dCardEditor extends LitElement {
   static properties = {
     hass: { attribute: false }, _config: { state: true }, _tab: { state: true }, _open: { state: true },
+    _wizardOpen: { state: true }, _wizardSkipped: { state: true },
   };
+  /** Quick setup opened by the user ("Run quick setup"). */
+  private _wizardOpen = false;
+  /** The user skipped the first-run quick setup in this editor session. */
+  private _wizardSkipped = false;
+
+  /** First run (no sensors mapped, inside Home Assistant) or asked for. */
+  private get _showWizard(): boolean {
+    if (this._wizardOpen) return true;
+    return !this._wizardSkipped && !!this.hass?.entities && Object.keys(this._config.entities ?? {}).length === 0;
+  }
+
+  private _wizard() {
+    return staticHtml`<${wizardTag} data-wizard .hass=${this.hass} .config=${this._config} .lang=${this._lang}
+      @setup-apply=${(e: CustomEvent) => { this._wizardOpen = false; this._wizardSkipped = true; this._commit(e.detail.config); }}
+      @setup-skip=${() => { this._wizardOpen = false; this._wizardSkipped = true; }}></${wizardTag}>`;
+  }
   hass?: HomeAssistant;
   private _config: Raw = {};
   /** Selected tab; kept while the dialog is open (HA re-sends the config after every change). */
@@ -473,8 +495,11 @@ export class HeatPump3dCardEditor extends LitElement {
             : html`${t === 'heat_pump' && this._config.template === 'separated' ? this._sourceFields() : nothing}
               ${this._sections(TAB_FIELDS[t])}`}
       </div>`;
+    if (this._showWizard) return this._wizard();
     const language = this._config.language === 'en' || this._config.language === 'el' ? this._config.language : 'auto';
     return html`
+      ${this.hass?.entities ? html`<button type="button" class="rerun add" @click=${() => { this._wizardOpen = true; }}>
+        ${this._t('wiz.rerun')}</button>` : nothing}
       <div class="field">${this._t('ed.display')}
         ${this._segment(['status', 'plant'] as const, this._labels(['status', 'plant'] as const, 'ed.view.'), view,
           (next) => this.updateConfig(['view'], next))}
