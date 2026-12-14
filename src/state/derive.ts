@@ -48,7 +48,7 @@ const CP_WATER = 4.186;
 const DT_SIGN_BAND = 0.8;
 
 const DUTY_MODE: Record<string, Mode> = {
-  heating: 'heating', buffer: 'heating', circulating: 'circulating',
+  heating: 'heating', heat: 'heating', buffer: 'heating', circulating: 'circulating', 'hot water': 'dhw',
   cooling: 'cooling', defrost: 'defrost', defrosting: 'defrost', 'auxiliary heat': 'auxiliary', dhw: 'dhw', idle: 'idle', off: 'idle',
 };
 

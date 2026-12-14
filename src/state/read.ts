@@ -27,7 +27,7 @@ export function readNumber(hass: HomeAssistant, entityId: string | undefined, ki
     if (unit === 'L/s') return n * 60;
     if (unit === 'L/h') return n / 60;
     if (unit === 'm³/h') return n * 1000 / 60;
-    return unit === 'L/min' ? n : null;
+    return unit === 'L/min' || unit === 'l/min' || unit === 'l/m' ? n : null;
   }
   if (kind === 'unitless') return unit === '' ? n : null;
   if (kind === 'power_w') {
