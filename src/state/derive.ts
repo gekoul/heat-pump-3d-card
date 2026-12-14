@@ -54,6 +54,9 @@ const DUTY_MODE: Record<string, Mode> = {
   cooling: 'cooling', defrost: 'defrost', defrosting: 'defrost', 'auxiliary heat': 'auxiliary', dhw: 'dhw', idle: 'idle', off: 'idle',
 };
 
+/** Duty or valve values that mean the space-heating side (HeishaMon's 3-way valve reports "Room", NIBE "Heat"). */
+const HEATING_ROUTE = new Set(['heating', 'heat', 'buffer', 'cooling', 'room']);
+
 /** Resolves a rule's `entity` (a role name like 'power', or a literal entity id). */
 function resolve(cfg: HeatPumpCardConfig, roleOrId: string): string | undefined {
   return roleOrId.includes('.') ? roleOrId : cfg.entities[roleOrId as RoleName];
@@ -117,8 +120,10 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
   const dutyRaw = readText(hass, e.duty ?? resolve(cfg, cfg.rules.diverter.entity));
   const dutyKey = dutyRaw?.toLowerCase();
   const dhwValues = cfg.rules.diverter.dhw_when.map((value) => value.trim().toLowerCase());
-  const dutyMode = dutyKey && dhwValues.includes(dutyKey) ? 'dhw'
+  const dutyFound = dutyKey && dhwValues.includes(dutyKey) ? 'dhw'
     : dutyKey && Object.hasOwn(DUTY_MODE, dutyKey) ? DUTY_MODE[dutyKey] : undefined;
+  // With no duty sensor the diverter rule's entity stands in; a valve left on the cylinder is not hot water while the compressor is off.
+  const dutyMode = !e.duty && dutyFound === 'dhw' && compressor === false ? undefined : dutyFound;
 
   const primaryPump = readOnOff(hass, e.primary_pump);
   const flowLpm = readNumber(hass, e.primary_flow_rate, 'flow_lpm');
@@ -136,7 +141,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
   const routeDuty = readText(hass, resolve(cfg, cfg.rules.diverter.entity))?.toLowerCase();
   const dutyRoute = routeDuty && dhwValues.includes(routeDuty) ? 'dhw'
     : routeDuty === 'dhw' ? 'dhw'
-    : routeDuty === 'heating' || routeDuty === 'buffer' || routeDuty === 'cooling' ? 'heating' : null;
+    : routeDuty !== undefined && HEATING_ROUTE.has(routeDuty) ? 'heating' : null;
   const singlePrimaryRoute = hasSinglePrimaryRoute(cfg);
   const diverter: PlantState['diverter'] = singlePrimaryRoute ? 'heating' : e.diverter
     ? (position === null ? null : position ? 'dhw' : 'heating')

@@ -48,7 +48,7 @@ const HM = (domain: string, name: string) => id(new RegExp(`^${domain}\\.panason
 /** Panasonic Aquarea via HeishaMon + the HACS "aquarea" integration (MQTT). The 3-way valve reports Room/Tank.
  *  Src: github.com/kamaradclimber/heishamon-homeassistant definitions/sensors.py, binary_sensors.py; HeishaMon MQTT-Topics.md. */
 export const HEISHAMON: Preset = {
-  id: 'heishamon', name: 'HeishaMon (Panasonic Aquarea)', platforms: ['aquarea'], anyEntity: true, sure: true, unit: 'monobloc',
+  id: 'heishamon', name: 'HeishaMon (Panasonic Aquarea)', platforms: ['aquarea'], anyEntity: true, sure: true,
   diverterRule: { role: 'diverter', dhw_when: ['Tank'] },
   roles: {
     outdoor_temp: [HM('sensor', 'outside_temp')],
