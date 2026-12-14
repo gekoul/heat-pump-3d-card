@@ -106,7 +106,7 @@ export const BOILER_FIELDS: TabSection[] = [{ title: en['f.boilerReadings'], tit
   ent('boiler_electricity', 'f.boiler_electricity', ['sensor']),
 ] }];
 
-export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency'] as const;
+export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency', 'check'] as const;
 export type TabId = (typeof TABS)[number];
 
 /** Field groups for the form-driven tabs (Zones and Floor stats are list editors, built by hand). */

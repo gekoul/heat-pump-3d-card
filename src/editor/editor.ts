@@ -7,6 +7,7 @@ import {
   TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
 } from '../config';
 import { resolveLanguage, t, type Lang, type TKey } from '../i18n';
+import { checkSetup, type CheckRow } from '../state/check';
 import {
   addStat, addZone, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
   zoneEntityDomains, zonesOf, zonesOnCircuit, type FormField, type Path, type TabField, type TabId, type TabSection,
@@ -98,6 +99,14 @@ export class HeatPump3dCardEditor extends LitElement {
       border-radius: 6px; padding: 4px 8px; font: inherit; }
     button:disabled { opacity: 0.5; cursor: default; }
     .add { margin-top: 8px; }
+    .check-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 0;
+      border-bottom: 1px solid var(--divider-color, #444); font-size: 13px; }
+    .check-row .entity, .check-row .detail { grid-column: 1 / -1; font-size: 12px; color: var(--secondary-text-color);
+      overflow-wrap: anywhere; }
+    .check-row .chip { border-radius: 10px; padding: 0 8px; font-size: 11.5px; align-self: start;
+      background: var(--secondary-background-color, #333); }
+    .check-row.ok .chip { color: var(--success-color, #43a047); }
+    .check-row.offline .chip, .check-row.wrong_unit .chip, .check-row.missing .chip { color: var(--warning-color, #ffa600); }
     .zone { border: 1px solid var(--divider-color, #444); border-radius: 10px; margin: 8px 0; overflow: hidden; }
     .zone-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; min-width: 0; }
     .zone-toggle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; border: none; padding: 0;
@@ -387,6 +396,23 @@ export class HeatPump3dCardEditor extends LitElement {
       ${this._config.dhw?.enabled === true ? this._sections(TAB_FIELDS.tanks.slice(0, 1)) : nothing}`;
   }
 
+  /** Check tab: how each relevant sensor looks to the card right now. */
+  private _checkTab() {
+    let rows: CheckRow[] = [];
+    try {
+      if (this.hass) rows = checkSetup(this.hass, validateConfig(this._config), this._lang);
+    } catch {
+      rows = [];
+    }
+    return html`<p class="hint">${this._t('check.hint')}</p>
+      ${rows.map((r) => html`<div class="check-row ${r.status}" data-role=${r.role}>
+        <span>${this._t(`f.${r.role}` as TKey)}</span>
+        <span class="chip">${this._t(`check.status.${r.status}`)}</span>
+        ${r.entity ? html`<span class="entity">${r.entity}</span>` : nothing}
+        ${r.status === 'ok' || r.status === 'not_set' ? nothing : html`<span class="detail">${r.detail}</span>`}
+      </div>`)}`;
+  }
+
   private _quickSetup() {
     const entities = this._config.entities ?? {};
     const device = this.hass?.entities?.[entities.duty]?.device_id
@@ -437,7 +463,7 @@ export class HeatPump3dCardEditor extends LitElement {
     const tabs = html`
       ${this._tabBar()}
       <div id="panel" role="tabpanel" aria-labelledby="tab-${t}">
-        ${t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
+        ${t === 'check' ? this._checkTab() : t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
           : t === 'efficiency' ? html`<p class="hint">${this._t('ed.efficiencyHint')}</p>${this._sections(TAB_FIELDS.efficiency)}`
           : (this._config.template === 'direct' || isSchematicTemplate(this._config.template)) && t === 'tanks' ? this._schematicEquipment()
           : this._config.template === 'heating_only' && t === 'tanks'
