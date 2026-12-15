@@ -183,7 +183,19 @@ const boilerRows = (running: string, pump: string, supply: string, ret: string):
 const plantRows = (duty: string, power: string, wilo: string, heat: string): Row[] =>
   [[E.duty, duty], [E.power, power, 'W'], [E.secondary_pump_power, wilo, 'W'], [E.heat_output, heat, 'kW']];
 
-interface Sample { rows: Row[]; config?: object }
+/** A made-up MELCloud heat pump for the setup-wizard sample. */
+const WIZ: [string, string, string, string?][] = [
+  ['sensor.ecodan_outside_temperature', 'outside_temperature', '6.5', '°C'], ['sensor.ecodan_flow_temperature', 'flow_temperature', '36.5', '°C'],
+  ['sensor.ecodan_return_temperature', 'return_temperature', '32.0', '°C'], ['sensor.ecodan_tank_temperature', 'tank_temperature', '47.0', '°C'],
+  ['binary_sensor.ecodan_water_pump', 'water_pump_status', 'on'], ['sensor.ecodan_energy_consumed', '', '1520', 'kWh'],
+];
+const WIZ_ROWS: Row[] = WIZ.map(([id, , state, unit]) => [id, state, unit]);
+const WIZ_REGISTRY: Pick<HomeAssistant, 'entities' | 'devices'> = {
+  entities: Object.fromEntries(WIZ.map(([id, key]) => [id, { device_id: 'ecodan', platform: 'melcloud', translation_key: key || null }])),
+  devices: { ecodan: { name: 'Ecodan', manufacturer: 'Mitsubishi Electric', model: 'ATW' } },
+};
+
+interface Sample { rows: Row[]; config?: object; registry?: Pick<HomeAssistant, 'entities' | 'devices'> }
 const SCENES: Record<string, Sample> = {
   heating: { rows: [...plantRows('Heating', '1620', '36', '5.3'), ...common({}), ...ufhRows(['off', 'on']),
     pump('35'), ...direct('heating', 'heating', 'on')] },
@@ -252,16 +264,24 @@ const SCENES: Record<string, Sample> = {
     rows: [...plantRows('DHW', '2400', '36', '6.1'), ...boilerRows('on', 'on', '60.5', '47.0'),
       ...common({ flow: '47.8', ret: '43.9', dhwT: '44.8', dhwB: '41.2', bufT: '52.0', bufB: '41.5' }), ...ufhRows(['off', 'on']),
       pump('35'), climate(RAD, 'heating', '20.8')] },
+  // minimum mode: two sensors only, the headline numbers hide themselves
+  minimum: { config: { template: 'direct', entities: { flow_temp: 'sensor.ecodan_flow_temperature', duty: 'sensor.ecodan_operation' } },
+    rows: [['sensor.ecodan_flow_temperature', '36.5', '°C'], ['sensor.ecodan_operation', 'heating']] },
+  // first run: no sensors mapped, a MELCloud device in the registry; "show editor" opens the setup wizard
+  'setup wizard': { config: { template: 'buffered', entities: {} }, rows: WIZ_ROWS, registry: WIZ_REGISTRY },
   'direct defrost': { config: directCylinderConfig, rows: directRows('Defrost', '1900', '0', { flow: '27.5', ret: '29.0', out: '-1.5', rad: 'idle' }) },
 };
 
-const toHass = (rows: Row[]): HomeAssistant => ({
+const toHass = (rows: Row[], registry?: Sample['registry']): HomeAssistant => ({
+  ...registry,
   states: Object.fromEntries(rows.map(([id, state, unit, attrs]) =>
     [id, { entity_id: id, state, attributes: { ...(unit ? { unit_of_measurement: unit } : {}), ...attrs } }])),
 });
 
 const card = document.getElementById('card') as HTMLElement & { setConfig(c: unknown): void; hass: HomeAssistant };
 let current: object = config;
+/** The card's hass setter has no getter: keep the last one for the editor. */
+let devHass: HomeAssistant = { states: {} };
 card.setConfig(config);
 const bar = document.getElementById('bar')!;
 for (const [name, sample] of Object.entries(SCENES)) {
@@ -272,7 +292,8 @@ for (const [name, sample] of Object.entries(SCENES)) {
     b.classList.add('on');
     const c = sample.config ?? config;
     if (c !== current) { current = c; card.setConfig(c); }
-    card.hass = toHass(sample.rows);
+    devHass = toHass(sample.rows, sample.registry);
+    card.hass = devHass;
   };
   bar.appendChild(b);
 }
@@ -297,7 +318,7 @@ toggle.onclick = () => {
     editorBox.appendChild(editor);
   }
   editor.setConfig(current);
-  editor.hass = card.hass;
+  editor.hass = devHass;
   editorBox.hidden = !editorBox.hidden;
   toggle.textContent = editorBox.hidden ? 'show editor' : 'hide editor';
   toggle.classList.toggle('on', !editorBox.hidden);
@@ -305,5 +326,5 @@ toggle.onclick = () => {
 bar.appendChild(toggle);
 // Scene buttons swap the config: keep an open editor in step.
 bar.addEventListener('click', (e) => {
-  if (editor && e.target !== toggle && (e.target as HTMLElement).tagName === 'BUTTON') { editor.setConfig(current); editor.hass = card.hass; }
+  if (editor && e.target !== toggle && (e.target as HTMLElement).tagName === 'BUTTON') { editor.setConfig(current); editor.hass = devHass; }
 });

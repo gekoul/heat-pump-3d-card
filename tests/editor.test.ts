@@ -122,7 +122,7 @@ describe('options editor', () => {
     expect('control' in c.zones[0]).toBe(false);
   });
   it('tabs_cover_every_role_once', () => {
-    expect(TABS).toEqual(['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency']);
+    expect(TABS).toEqual(['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency', 'check']);
     const paths = [...Object.values(TAB_FIELDS).flat(), ...BOILER_FIELDS].flatMap((s) => s.fields.map((f) => f.path.join('.')));
     for (const r of ROLES) expect(paths.filter((p) => p === `entities.${r}`)).toHaveLength(1);
     expect(paths).toContain('circuits.direct.pump');
@@ -199,7 +199,7 @@ describe('options editor', () => {
   it('tabs_render_and_switch', async () => {
     const ed = await mountEditor(HeatPump3dCard.getStubConfig());   // test helper: create, setConfig, append, await updateComplete
     const tabs = [...ed.shadowRoot!.querySelectorAll('[role="tab"]')].map((t) => t.textContent!.trim());
-    expect(tabs).toEqual(['Heat pump', 'Tanks', 'Circuits', 'Zones', 'Floor stats', 'Efficiency']);
+    expect(tabs).toEqual(['Heat pump', 'Tanks', 'Circuits', 'Zones', 'Floor stats', 'Efficiency', 'Check']);
     (ed.shadowRoot!.querySelectorAll('[role="tab"]')[3] as HTMLElement).click(); await ed.updateComplete;
     expect(ed.shadowRoot!.textContent).toContain('Add zone (0 of 8)');
     expect(tabEl(ed, 3).getAttribute('aria-selected')).toBe('true');

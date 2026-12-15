@@ -59,12 +59,14 @@ export class Hp3dHud extends LitElement {
     const l = this.lang;
     const tr = (key: TKey, vars?: Record<string, string | number>) => t(l, key, vars);
     const heat = heatKpi(s.mode, s.kpi.heatKw, l);
+    /** Minimum mode: only the numbers this setup can ever show. */
+    const show = s.kpi.available ?? { heat: true, cop: true, power: true };
     return html`
-      <div class="top">
-        <div class="heat"><div class="n">${formatHeat(heat.kw, l)}${heat.kw === null ? nothing : html`<small>kW</small>`}</div><div class="l">${s.kpi.heatEstimated ? tr('kpi.estimated', { label: heat.label }) : heat.label}</div></div>
-        <div><div class="n">${formatCop(s.kpi.cop, l)}</div><div class="l">${tr(s.kpi.cop !== null && s.kpi.copReported ? 'kpi.reportedCop' : 'kpi.heatingCop')}</div></div>
-        <div><div class="n">${formatPower(s.kpi.powerKw, l)}</div><div class="l">${tr('kpi.electricityIn')}</div></div>
-      </div>
+      ${show.heat || show.cop || show.power ? html`<div class="top">
+        ${show.heat ? html`<div class="heat"><div class="n">${formatHeat(heat.kw, l)}${heat.kw === null ? nothing : html`<small>kW</small>`}</div><div class="l">${s.kpi.heatEstimated ? tr('kpi.estimated', { label: heat.label }) : heat.label}</div></div>` : nothing}
+        ${show.cop ? html`<div><div class="n">${formatCop(s.kpi.cop, l)}</div><div class="l">${tr(s.kpi.cop !== null && s.kpi.copReported ? 'kpi.reportedCop' : 'kpi.heatingCop')}</div></div>` : nothing}
+        ${show.power ? html`<div><div class="n">${formatPower(s.kpi.powerKw, l)}</div><div class="l">${tr('kpi.electricityIn')}</div></div>` : nothing}
+      </div>` : nothing}
       <div class="pill ${s.mode}"><i></i>${modeLabel(s.mode, l)}</div>
       ${this.engineer ? html`<div class="eng">
         <div class="sec">${tr('eng.energy')}</div>

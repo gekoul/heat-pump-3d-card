@@ -5,3 +5,4 @@ export const EDITOR_TAG = CARD_TAG + '-editor';
 export const HUD_TAG = IS_PREVIEW ? 'hp3d-preview-hud' : 'hp3d-hud';
 export const CARD_NAME = IS_PREVIEW ? 'Heat Pump 3D Card Preview' : 'Heat Pump 3D Card';
 export const ENGINEER_KEY = IS_PREVIEW ? 'hp3d.preview.engineer' : 'hp3d.engineer';
+export const WIZARD_TAG = CARD_TAG + '-wizard';

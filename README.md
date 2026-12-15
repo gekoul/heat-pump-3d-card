@@ -117,6 +117,19 @@ circuits:
 
 Configs from v0.1 that use `emitters.underfloor` with `entities.zones` still work. The card turns them into zones.
 
+## Quick setup
+
+When you add the card, the editor opens **Quick setup**:
+
+1. **Pick your heat pump device.** The card recognises MELCloud (Mitsubishi Ecodan), NIBE (local and myUplink), HeishaMon (Panasonic Aquarea), EMS-ESP (Bosch, Buderus, Nefit) and ESPAltherma (Daikin Altherma). For anything else, it guesses from entity names and units.
+2. **Pick the picture that looks like your system**: buffer tank and hot water, straight to radiators or floor, heating only, or a separator or low-loss header.
+3. **Say how many heating zones** you have.
+4. **Check what the card found.** Sensors it guessed are marked; change or clear any of them, then **Apply**.
+
+**Fill empty fields only** keeps sensors you already mapped. **Replace all** starts again. Run it again any time with **Run quick setup** at the top of the editor.
+
+The **Check** tab lists every mapped sensor and says whether it is working, offline or reporting the wrong unit. When something needs attention, the card shows a small banner. Headline numbers (heat, COP, electricity) appear only when you have the sensors for them.
+
 ## Start with one reading
 
 New cards open in **Simple status**. Map the operating mode or supply water temperature to start. Add return temperature, hot-water temperature, power and COP when those readings are available. Switch to **Plant layout** in the editor for the 3D view (buffered, direct to emitters, heating only or hydraulically separated, split or monobloc; a separated plant can also have a boiler or a parallel hybrid source). Existing cards keep their 3D view unless you change the display setting.

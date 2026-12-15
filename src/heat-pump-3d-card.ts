@@ -8,6 +8,7 @@ import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatStat, formatTemp, modeLabel } from './ui/format';
 import { localeOf, readStoredLanguage, resolveLanguage, storeLanguage, t, type Lang, type TKey } from './i18n';
 import { readText } from './state/read';
+import { attentionCount, checkSetup } from './state/check';
 import { fetchHistory, historyEntityIds, overviewStyles, renderOverview } from './ui/overview';
 import { plantParts } from './scene/plant';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
@@ -141,7 +142,17 @@ export class HeatPump3dCard extends LitElement {
     .setup { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; max-width: 80%;
       padding: 10px 16px; border-radius: 12px; background: rgba(16, 20, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.12);
       color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }
+    .setup-banner { margin: 8px 12px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px;
+      color: var(--primary-text-color); background: rgba(255, 166, 0, 0.12); border: 1px solid rgba(255, 166, 0, 0.35); }
   `];
+
+  /** Quiet note when configured sensors give no usable reading (unmapped roles never count). */
+  private _attentionBanner() {
+    if (!this._config || !this._hass) return nothing;
+    const n = attentionCount(checkSetup(this._hass, this._config, this.language));
+    if (!n) return nothing;
+    return html`<div class="setup-banner" role="status">${n === 1 ? this._t('banner.attention1') : this._t('banner.attention', { n })}</div>`;
+  }
 
   setConfig(config: unknown): void {
     this._config = validateConfig(config);
@@ -508,6 +519,7 @@ export class HeatPump3dCard extends LitElement {
     return html`<ha-card lang=${l}><section class="status">
       <div class="status-head"><h2>${tr(source === 'boiler' ? 'status.boiler' : source === 'hybrid' ? 'status.hybrid' : 'status.heatPump')}</h2>
         ${this._languageButton()}</div>
+      ${this._attentionBanner()}
       ${bufferedFallback ? html`<div class="notice">
         ${this._error ? html`<p role="status">${tr('status.unavailable3d', { error: this._error })}</p>` : nothing}
         <button type="button" class="view-button" title=${tr(this._error ? 'btn.retry3d' : 'btn.show3d')}
@@ -558,6 +570,7 @@ export class HeatPump3dCard extends LitElement {
           ${this._languageButton()}
         </div>
       </div>
+      ${this._attentionBanner()}
       ${this._efficiencyView()}
       ${this._equipmentDetails()}
       ${this._overviewView()}

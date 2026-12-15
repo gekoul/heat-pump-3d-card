@@ -33,7 +33,9 @@ export interface PlantState {
     /** Direct circuit flow temperature (`circuits.direct.flow_temp`). */
     direct: number | null;
   };
-  kpi: { heatKw: number | null; heatEstimated?: boolean; copReported?: boolean; cop: number | null; powerKw: number | null };
+  kpi: { heatKw: number | null; heatEstimated?: boolean; copReported?: boolean; cop: number | null; powerKw: number | null;
+    /** Which headline numbers have a configured source (minimum mode hides the rest). Unset: show all. */
+    available?: KpiAvailability };
   boiler?: { running: boolean | null; pump: boolean | null; supply: number | null; ret: number | null;
     fuelKwh: number | null; electricityKw: number | null };
   efficiency?: { periods: PeriodCop[]; scope?: string; defrost: HeatPumpCardConfig['efficiency']['defrost'] };
@@ -48,13 +50,31 @@ const CP_WATER = 4.186;
 const DT_SIGN_BAND = 0.8;
 
 const DUTY_MODE: Record<string, Mode> = {
-  heating: 'heating', buffer: 'heating', circulating: 'circulating',
+  heating: 'heating', heat: 'heating', buffer: 'heating', circulating: 'circulating', 'hot water': 'dhw',
   cooling: 'cooling', defrost: 'defrost', defrosting: 'defrost', 'auxiliary heat': 'auxiliary', dhw: 'dhw', idle: 'idle', off: 'idle',
 };
+
+/** Duty or valve values that mean the space-heating side (HeishaMon's 3-way valve reports "Room", NIBE "Heat"). */
+const HEATING_ROUTE = new Set(['heating', 'heat', 'buffer', 'cooling', 'room']);
 
 /** Resolves a rule's `entity` (a role name like 'power', or a literal entity id). */
 function resolve(cfg: HeatPumpCardConfig, roleOrId: string): string | undefined {
   return roleOrId.includes('.') ? roleOrId : cfg.entities[roleOrId as RoleName];
+}
+
+export interface KpiAvailability { heat: boolean; cop: boolean; power: boolean }
+
+/** Whether each headline number can ever show a value with this config (not whether it has one right now). */
+export function kpiAvailability(cfg: HeatPumpCardConfig): KpiAvailability {
+  const e = cfg.entities;
+  const hasHeatPump = cfg.source !== 'boiler';
+  const allowHeatPumpCop = hasHeatPump && (cfg.source !== 'hybrid' || cfg.efficiency.heat_pump_only);
+  const temps = !!e.flow_temp && !!e.return_temp;
+  const measuredHeat = !!e.heat_output || (cfg.efficiency.water && !!e.primary_flow_rate && temps);
+  const heat = hasHeatPump && (measuredHeat || (cfg.rules.flow_rate_lpm !== undefined && temps));
+  const power = hasHeatPump && !!e.power;
+  const cop = allowHeatPumpCop && (!!e.cop || (measuredHeat && power));
+  return { heat, cop, power };
 }
 
 export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: Lang = 'en'): PlantState {
@@ -100,8 +120,10 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
   const dutyRaw = readText(hass, e.duty ?? resolve(cfg, cfg.rules.diverter.entity));
   const dutyKey = dutyRaw?.toLowerCase();
   const dhwValues = cfg.rules.diverter.dhw_when.map((value) => value.trim().toLowerCase());
-  const dutyMode = dutyKey && dhwValues.includes(dutyKey) ? 'dhw'
+  const dutyFound = dutyKey && dhwValues.includes(dutyKey) ? 'dhw'
     : dutyKey && Object.hasOwn(DUTY_MODE, dutyKey) ? DUTY_MODE[dutyKey] : undefined;
+  // With no duty sensor the diverter rule's entity stands in; a valve left on the cylinder is not hot water while the compressor is off.
+  const dutyMode = !e.duty && dutyFound === 'dhw' && compressor === false ? undefined : dutyFound;
 
   const primaryPump = readOnOff(hass, e.primary_pump);
   const flowLpm = readNumber(hass, e.primary_flow_rate, 'flow_lpm');
@@ -119,7 +141,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
   const routeDuty = readText(hass, resolve(cfg, cfg.rules.diverter.entity))?.toLowerCase();
   const dutyRoute = routeDuty && dhwValues.includes(routeDuty) ? 'dhw'
     : routeDuty === 'dhw' ? 'dhw'
-    : routeDuty === 'heating' || routeDuty === 'buffer' || routeDuty === 'cooling' ? 'heating' : null;
+    : routeDuty !== undefined && HEATING_ROUTE.has(routeDuty) ? 'heating' : null;
   const singlePrimaryRoute = hasSinglePrimaryRoute(cfg);
   const diverter: PlantState['diverter'] = singlePrimaryRoute ? 'heating' : e.diverter
     ? (position === null ? null : position ? 'dhw' : 'heating')
@@ -258,5 +280,5 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
     ...reading, cop: null, detail: tr('effd.hpOnly'),
   })), scope, defrost };
   return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps,
-    kpi: { heatKw, heatEstimated, copReported, cop, powerKw }, boiler, efficiency, reasons, lang };
+    kpi: { heatKw, heatEstimated, copReported, cop, powerKw, available: kpiAvailability(cfg) }, boiler, efficiency, reasons, lang };
 }
