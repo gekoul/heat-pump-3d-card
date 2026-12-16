@@ -14,7 +14,7 @@ import './wizard';
 
 const wizardTag = unsafeStatic(WIZARD_TAG);
 import {
-  addStat, addZone, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
+  addStat, addZone, ALERT_FIELDS, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
   zoneEntityDomains, zonesOf, zonesOnCircuit, type FormField, type Path, type TabField, type TabId, type TabSection,
 } from './schema';
 
@@ -432,7 +432,8 @@ export class HeatPump3dCardEditor extends LitElement {
         <span class="chip">${this._t(`check.status.${r.status}`)}</span>
         ${r.entity ? html`<span class="entity">${r.entity}</span>` : nothing}
         ${r.status === 'ok' || r.status === 'not_set' ? nothing : html`<span class="detail">${r.detail}</span>`}
-      </div>`)}`;
+      </div>`)}
+      ${this._sections(ALERT_FIELDS)}`;
   }
 
   private _quickSetup() {

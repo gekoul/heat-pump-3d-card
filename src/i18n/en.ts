@@ -556,6 +556,12 @@ export const en = {
   'alert.defrost': 'Melting ice on the outdoor unit. Heating pauses for a few minutes.',
   'alert.lowDt': 'The water comes back almost as warm as it left ({dt} °C apart). Check that pumps and valves are open.',
   'banner.more': '+{n} more',
+  'f.alerts': 'Alerts',
+  'f.alerts_enabled': 'Show alerts on the card',
+  'f.stale_minutes': 'Warn when a reading stops updating (minutes)',
+  'f.low_dt': 'Warn when supply and return are closer than (°C)',
+  'f.alert_backup': 'Warn when the backup heater is on',
+  'f.alert_defrost': 'Tell me when it is defrosting',
 } as const;
 
 export type TKey = keyof typeof en;

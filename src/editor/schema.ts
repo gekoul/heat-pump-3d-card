@@ -106,6 +106,15 @@ export const BOILER_FIELDS: TabSection[] = [{ title: en['f.boilerReadings'], tit
   ent('boiler_electricity', 'f.boiler_electricity', ['sensor']),
 ] }];
 
+/** Live-alert settings, shown at the end of the Check tab. */
+export const ALERT_FIELDS: TabSection[] = [{ title: en['f.alerts'], titleKey: 'f.alerts', fields: [
+  bool('alerts_enabled', 'f.alerts_enabled', ['alerts', 'enabled']),
+  num('stale_minutes', 'f.stale_minutes', ['alerts', 'stale_minutes'], 5, 1440, 5),
+  num('low_dt', 'f.low_dt', ['alerts', 'low_dt'], 0.5, 20, 0.5),
+  bool('alert_backup', 'f.alert_backup', ['alerts', 'backup_heater']),
+  bool('alert_defrost', 'f.alert_defrost', ['alerts', 'defrost']),
+] }];
+
 export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency', 'check'] as const;
 export type TabId = (typeof TABS)[number];
 
