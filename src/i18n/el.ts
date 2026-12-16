@@ -522,4 +522,9 @@ export const el: Record<TKey, string> = {
   'say.boilerHeating': 'Ο λέβητας θερμαίνει το σπίτι',
   'say.boilerDhw': 'Ο λέβητας ζεσταίνει νερό χρήσης',
   'say.how': '{cop}× περισσότερη θερμότητα από το ρεύμα που καταναλώνει',
+  'kpi.boilerSupply': 'Προσαγωγή',
+  'kpi.boilerReturn': 'Επιστροφή',
+  'kpi.boiler': 'Λέβητας',
+  'kpi.on': 'Αναμμένος',
+  'kpi.off': 'Σβηστός',
 };

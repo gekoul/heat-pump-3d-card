@@ -540,6 +540,11 @@ export const en = {
   'say.boilerHeating': 'Boiler heating the house',
   'say.boilerDhw': 'Boiler heating hot water',
   'say.how': '{cop}× more heat than the electricity it uses',
+  'kpi.boilerSupply': 'Supply',
+  'kpi.boilerReturn': 'Return',
+  'kpi.boiler': 'Boiler',
+  'kpi.on': 'On',
+  'kpi.off': 'Off',
 } as const;
 
 export type TKey = keyof typeof en;

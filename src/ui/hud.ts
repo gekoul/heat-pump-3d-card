@@ -61,7 +61,15 @@ export class Hp3dHud extends LitElement {
     const heat = heatKpi(s.mode, s.kpi.heatKw, l);
     /** Minimum mode: only the numbers this setup can ever show. */
     const show = s.kpi.available ?? { heat: true, cop: true, power: true };
+    const b = show.boiler;
+    const temp = (v: number | null | undefined) => v == null ? '—' : html`${formatNumber(v, 1, l)}<small>°C</small>`;
+    const running = s.boiler?.running;
     return html`
+      ${b && (b.supply || b.ret || b.running) ? html`<div class="top">
+        ${b.supply ? html`<div class="heat"><div class="n">${temp(s.boiler?.supply)}</div><div class="l">${tr('kpi.boilerSupply')}</div></div>` : nothing}
+        ${b.ret ? html`<div><div class="n">${temp(s.boiler?.ret)}</div><div class="l">${tr('kpi.boilerReturn')}</div></div>` : nothing}
+        ${b.running ? html`<div><div class="n">${running == null ? '—' : tr(running ? 'kpi.on' : 'kpi.off')}</div><div class="l">${tr('kpi.boiler')}</div></div>` : nothing}
+      </div>` : nothing}
       ${show.heat || show.cop || show.power ? html`<div class="top">
         ${show.heat ? html`<div class="heat"><div class="n">${formatHeat(heat.kw, l)}${heat.kw === null ? nothing : html`<small>kW</small>`}</div><div class="l">${s.kpi.heatEstimated ? tr('kpi.estimated', { label: heat.label }) : heat.label}</div></div>` : nothing}
         ${show.cop ? html`<div><div class="n">${formatCop(s.kpi.cop, l)}</div><div class="l">${tr(s.kpi.cop !== null && s.kpi.copReported ? 'kpi.reportedCop' : 'kpi.heatingCop')}</div></div>` : nothing}

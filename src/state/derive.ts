@@ -62,7 +62,11 @@ function resolve(cfg: HeatPumpCardConfig, roleOrId: string): string | undefined 
   return roleOrId.includes('.') ? roleOrId : cfg.entities[roleOrId as RoleName];
 }
 
-export interface KpiAvailability { heat: boolean; cop: boolean; power: boolean }
+export interface KpiAvailability {
+  heat: boolean; cop: boolean; power: boolean;
+  /** Boiler source only: which boiler readings take the headline's place. */
+  boiler?: { supply: boolean; ret: boolean; running: boolean };
+}
 
 /** Whether each headline number can ever show a value with this config (not whether it has one right now). */
 export function kpiAvailability(cfg: HeatPumpCardConfig): KpiAvailability {
@@ -74,7 +78,8 @@ export function kpiAvailability(cfg: HeatPumpCardConfig): KpiAvailability {
   const heat = hasHeatPump && (measuredHeat || (cfg.rules.flow_rate_lpm !== undefined && temps));
   const power = hasHeatPump && !!e.power;
   const cop = allowHeatPumpCop && (!!e.cop || (measuredHeat && power));
-  return { heat, cop, power };
+  if (cfg.source !== 'boiler') return { heat, cop, power };
+  return { heat, cop, power, boiler: { supply: !!e.boiler_supply, ret: !!e.boiler_return, running: !!e.boiler_running } };
 }
 
 export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: Lang = 'en'): PlantState {
