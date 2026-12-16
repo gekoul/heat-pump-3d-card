@@ -1,6 +1,6 @@
 import { LitElement, css, nothing } from 'lit';
 import { html, unsafeStatic } from 'lit/static-html.js';
-import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HUD_TAG } from './identity';
+import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HINT_TAG, HUD_TAG } from './identity';
 import type { HomeAssistant } from './types';
 import { validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
@@ -9,6 +9,7 @@ import { formatCop, formatPower, formatStat, formatTemp, modeLabel } from './ui/
 import { localeOf, readStoredLanguage, resolveLanguage, storeLanguage, t, type Lang, type TKey } from './i18n';
 import { readText } from './state/read';
 import { attentionCount, checkSetup } from './state/check';
+import { plainStatus } from './state/plain-status';
 import { fetchHistory, historyEntityIds, overviewStyles, renderOverview } from './ui/overview';
 import { plantParts } from './scene/plant';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
@@ -16,6 +17,7 @@ import './ui/hud';
 import './editor/editor';
 
 const hudTag = unsafeStatic(HUD_TAG);
+const hintTag = unsafeStatic(HINT_TAG);
 const readEngineer = (): boolean => {
   try { return localStorage.getItem(ENGINEER_KEY) === '1'; } catch { return false; }
 };
@@ -526,9 +528,11 @@ export class HeatPump3dCard extends LitElement {
           aria-label=${tr(this._error ? 'btn.retry3d' : 'btn.show3d')} @click=${() => this._setSchematic(false)}>
           ${tr(this._error ? 'btn.retry3d' : 'btn.show3d.short')}</button>
       </div>` : nothing}
-      ${mode ? html`<p>${mode}</p>` : nothing}
+      ${s && s.mode !== 'unknown' && this._config ? html`<p class="say">${plainStatus(s, this._config, l).text}</p>`
+        : mode ? html`<p>${mode}</p>` : nothing}
       ${available.length ? html`<dl class="readings">
-        ${available.map(([label, value, format]) => html`<div><dt>${label}</dt><dd>${format(value ?? null, l)}</dd></div>`)}
+        ${available.map(([label, value, format]) => html`<div><dt>${label}${format === formatCop
+          ? html`<${hintTag} .topic=${'cop'} .lang=${l}></${hintTag}>` : nothing}</dt><dd>${format(value ?? null, l)}</dd></div>`)}
       </dl>` : nothing}
       ${!mode && !available.length && !s?.efficiency?.periods.length ? html`<p>${e?.duty || e?.flow_temp
         ? tr('status.waiting')
@@ -558,7 +562,7 @@ export class HeatPump3dCard extends LitElement {
     const l = this.language;
     return html`<ha-card lang=${l}>
       <div class="stage ${this._engineer ? 'eng' : ''}">
-        <${hudTag} .state=${this._state} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
+        <${hudTag} .state=${this._state} .status=${this._config ? plainStatus(this._state, this._config, l) : undefined} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
         ${this._setupHint()}
         <div class="view-actions">
           <button type="button" class="view-button" title=${t(l, 'btn.resetView')} aria-label=${t(l, 'btn.resetView')}

@@ -545,6 +545,11 @@ export const en = {
   'kpi.boiler': 'Boiler',
   'kpi.on': 'On',
   'kpi.off': 'Off',
+  'hint.button': 'What does this mean?',
+  'hint.cop': 'How many units of heat the heat pump makes from one unit of electricity. Higher is better; 3 or more is good.',
+  'hint.dt': 'The temperature difference between the water leaving and coming back. About 5 °C is typical when heating.',
+  'hint.defrost': 'In cold, damp weather ice forms on the outdoor unit. The heat pump melts it for a few minutes, then carries on heating.',
+  'hint.buffer': 'A tank of warm water between the heat pump and the house. It smooths out demand so the heat pump runs longer and steadier.',
 } as const;
 
 export type TKey = keyof typeof en;
