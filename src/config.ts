@@ -49,6 +49,9 @@ export interface ZoneConfig {
 
 export interface ThresholdRule { entity: string; above: number }
 
+/** Fuel of the boiler the heat pump is compared with. */
+export type Fuel = 'gas' | 'oil';
+
 export interface HeatPumpCardConfig {
   type?: string;
   template: TemplateId;
@@ -69,8 +72,12 @@ export interface HeatPumpCardConfig {
     water: boolean;
     heat_pump_only: boolean;
     flat_rate?: { price: number; currency: string };
+    /** Savings vs a boiler: gas price per kWh, oil price per litre. Present only with a price. */
+    compare?: { fuel: Fuel; price: number; efficiency: number };
     periods: Partial<Record<CopPeriod, EnergyPair & { cost?: string }>>;
   };
+  /** Live alerts in the attention banner (the M1 sensor check is not affected by `enabled`). */
+  alerts: { enabled: boolean; stale_minutes: number; low_dt: number; backup_heater: boolean; defrost: boolean };
   mixing_valve: boolean;
   secondary_pump: boolean;
   /** Heat emitters, one entry per zone (max 8). Legacy `emitters`/`entities.zones` lists are migrated into this. */
@@ -203,6 +210,14 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
   const flatRate = typeof rate.price === 'number' && Number.isFinite(rate.price) && rate.price >= 0
     && currency && /^[A-Z]{3}$/.test(currency) ? { price: rate.price, currency } : undefined;
   const periods = obj(efficiency.periods);
+  const cmp = obj(efficiency.compare);
+  const inRange = (v: unknown, lo: number, hi: number, loOpen = false): v is number =>
+    typeof v === 'number' && Number.isFinite(v) && (loOpen ? v > lo : v >= lo) && v <= hi;
+  const compare = typeof cmp.price === 'number' && Number.isFinite(cmp.price) && cmp.price > 0
+    ? { fuel: cmp.fuel === 'oil' ? 'oil' as const : 'gas' as const, price: cmp.price,
+      efficiency: inRange(cmp.efficiency, 0.3, 1.1) ? cmp.efficiency : 0.9 }
+    : undefined;
+  const al = obj(r.alerts);
 
   return {
     type: r.type,
@@ -227,6 +242,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
       water: efficiency.water === true,
       heat_pump_only: efficiency.heat_pump_only === true,
       ...(flatRate ? { flat_rate: flatRate } : {}),
+      ...(compare ? { compare } : {}),
       periods: Object.fromEntries(COP_PERIODS.flatMap((period) => {
         const pair = obj(periods[period]);
         const heat = str(pair.heat);
@@ -234,6 +250,13 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
         const cost = str(pair.cost)?.trim() || undefined;
         return heat || electricity || cost ? [[period, { heat, electricity, ...(cost ? { cost } : {}) }]] : [];
       })),
+    },
+    alerts: {
+      enabled: al.enabled !== false,
+      stale_minutes: inRange(al.stale_minutes, 5, 1440) ? al.stale_minutes : 60,
+      low_dt: inRange(al.low_dt, 0, 20, true) ? al.low_dt : 2,
+      backup_heater: al.backup_heater !== false,
+      defrost: al.defrost !== false,
     },
     mixing_valve: r.mixing_valve === true,
     secondary_pump: r.secondary_pump !== false && (r.template === 'buffered' || r.template === 'heating_only' || r.template === 'separated'),

@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { FRAME_POINTS, FRAME_MARGIN, framedDistance } from '../src/scene/framing';
+import { FRAME_POINTS, FRAME_MARGIN, HOUSE_POINTS, cameraView, framedDistance } from '../src/scene/framing';
 import { CAMERA } from '../src/scene/layout-t1';
 
 const baseDistance = new Vector3(...CAMERA.pos).distanceTo(new Vector3(...CAMERA.target));
@@ -34,10 +34,25 @@ describe('aspect-aware framing', () => {
     expect(framedDistance(16 / 9)).toBeCloseTo(baseDistance, 6);
   });
   it('narrow_pulls_back_monotonically', () => {
-    const d = [0.6, 1.0, 1.22, 16 / 9].map(framedDistance);
+    const d = [0.6, 1.0, 1.22, 16 / 9].map((a) => framedDistance(a));
     expect(d[0]).toBeGreaterThan(d[1]);
     expect(d[1]).toBeGreaterThan(d[2]);
     expect(d[2]).toBeGreaterThan(d[3]);
+  });
+  it('framing_boiler_tighter', () => {
+    for (const aspect of [0.6, 1.0, 16 / 9]) {
+      const d = framedDistance(aspect, { outdoor: false });
+      expect(d).toBeLessThan(framedDistance(aspect));
+      const { pos, target } = cameraView(false);
+      const t = new Vector3(...target);
+      const cam = new PerspectiveCamera(CAMERA.fov, aspect, 0.1, 100);
+      cam.position.copy(new Vector3(...pos).sub(t).setLength(d).add(t));
+      cam.lookAt(t);
+      cam.updateMatrixWorld();
+      cam.updateProjectionMatrix();
+      for (const p of HOUSE_POINTS) expect(Math.abs(new Vector3(...p).project(cam).x)).toBeLessThanOrEqual(1 - FRAME_MARGIN + 1e-6);
+    }
+    expect(cameraView(true)).toEqual({ pos: CAMERA.pos, target: CAMERA.target });
   });
   it('degenerate_aspect_is_safe', () => {
     expect(Number.isFinite(framedDistance(0))).toBe(true);

@@ -3,7 +3,7 @@
  * scene's horizontal extremes (outdoor unit … 8th room tile) fit. 16:9 keeps the default distance.
  */
 import { PerspectiveCamera, Vector3 } from 'three';
-import { CAMERA, PLACE, TILE, TILE_PITCH, tileLayout, type V3 } from './layout-t1';
+import { CAMERA, PLACE, ROOM, TILE, TILE_PITCH, tileLayout, type V3 } from './layout-t1';
 
 /** Keep the extremes this far inside the frame edge (NDC). */
 export const FRAME_MARGIN = 0.04;
@@ -24,31 +24,61 @@ export const FRAME_POINTS: V3[] = (() => {
   ];
 })();
 
-const target = new Vector3(...CAMERA.target);
-const dir = new Vector3(...CAMERA.pos).sub(target).normalize();
-const BASE = new Vector3(...CAMERA.pos).distanceTo(target);
-const MIN_ASPECT = 0.2;
+/** Boiler-only plants have no outdoor unit: the garden is left out and the house (ROOM.x0 … 8th tile) framed instead. */
+export const HOUSE_POINTS: V3[] = [
+  [ROOM.x0, 0, ROOM.z1], [ROOM.x0, ROOM.wallH, ROOM.z0], [ROOM.x0, 0, ROOM.z0],
+  ...FRAME_POINTS.filter((q) => q[0] === RIGHT),
+];
+/** Sideways shift of the boiler-only view: the camera looks at the house's middle instead of the plant's. */
+const HOUSE_SHIFT_X = (ROOM.x0 + RIGHT) / 2 - CAMERA.target[0];
 
-function fits(aspect: number, distance: number, cam: PerspectiveCamera, p: Vector3): boolean {
+/** Default camera position and orbit target; without an outdoor unit both move right onto the house. */
+export function cameraView(outdoor: boolean): { pos: V3; target: V3 } {
+  if (outdoor) return { pos: CAMERA.pos, target: CAMERA.target };
+  const shift = (v: V3): V3 => [v[0] + HOUSE_SHIFT_X, v[1], v[2]];
+  return { pos: shift(CAMERA.pos), target: shift(CAMERA.target) };
+}
+
+const BASE = new Vector3(...CAMERA.pos).distanceTo(new Vector3(...CAMERA.target));
+const MIN_ASPECT = 0.2;
+/** The house view may come closer than the default, but not so close that the walls fill the frame vertically. */
+const MIN_HOUSE = 0.6;
+
+function fits(aspect: number, distance: number, cam: PerspectiveCamera, p: Vector3, outdoor: boolean): boolean {
+  const view = cameraView(outdoor);
+  const target = new Vector3(...view.target);
   cam.aspect = aspect;
-  cam.position.copy(target).addScaledVector(dir, distance);
+  cam.position.copy(target).add(new Vector3(...view.pos).sub(target).setLength(distance));
   cam.lookAt(target);
   cam.updateMatrixWorld();
   cam.updateProjectionMatrix();
-  return FRAME_POINTS.every((q) => Math.abs(p.set(...q).project(cam).x) <= 1 - FRAME_MARGIN);
+  return (outdoor ? FRAME_POINTS : HOUSE_POINTS).every((q) => Math.abs(p.set(...q).project(cam).x) <= 1 - FRAME_MARGIN);
 }
 
-/** Camera distance from `CAMERA.target` (along the default view direction) that frames the scene at `aspect`. */
-export function framedDistance(aspect: number): number {
+/**
+ * Camera distance from the view target (along the default view direction) that frames the scene at `aspect`.
+ * `outdoor: false` (no outdoor unit) frames the house alone from `cameraView(false)`, coming closer where it fits.
+ */
+export function framedDistance(aspect: number, opts?: { outdoor?: boolean }): number {
+  // Array.map passes an index as the second argument; only a real options object counts.
+  const outdoor = typeof opts === 'object' && opts !== null ? opts.outdoor !== false : true;
   if (!Number.isFinite(aspect)) return BASE;
   const a = Math.max(MIN_ASPECT, aspect);
   const cam = new PerspectiveCamera(CAMERA.fov, a, 0.1, 1000), p = new Vector3();
-  if (fits(a, BASE, cam, p)) return BASE;
-  let lo = BASE, hi = BASE * 2;
-  while (!fits(a, hi, cam, p)) hi *= 2;
+  let lo: number, hi: number;
+  if (fits(a, BASE, cam, p, outdoor)) {
+    if (outdoor) return BASE;
+    lo = BASE * MIN_HOUSE;
+    if (fits(a, lo, cam, p, false)) return lo;
+    hi = BASE;
+  } else {
+    lo = BASE;
+    hi = BASE * 2;
+    while (!fits(a, hi, cam, p, outdoor)) hi *= 2;
+  }
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2;
-    if (fits(a, mid, cam, p)) hi = mid; else lo = mid;
+    if (fits(a, mid, cam, p, outdoor)) hi = mid; else lo = mid;
   }
   return hi;
 }

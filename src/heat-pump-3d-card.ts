@@ -1,6 +1,6 @@
 import { LitElement, css, nothing } from 'lit';
 import { html, unsafeStatic } from 'lit/static-html.js';
-import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HUD_TAG } from './identity';
+import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HINT_TAG, HUD_TAG } from './identity';
 import type { HomeAssistant } from './types';
 import { validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
@@ -9,6 +9,8 @@ import { formatCop, formatPower, formatStat, formatTemp, modeLabel } from './ui/
 import { localeOf, readStoredLanguage, resolveLanguage, storeLanguage, t, type Lang, type TKey } from './i18n';
 import { readText } from './state/read';
 import { attentionCount, checkSetup } from './state/check';
+import { plainStatus } from './state/plain-status';
+import { liveAlerts, trackCompressor, type AlertMemory } from './state/alerts';
 import { fetchHistory, historyEntityIds, overviewStyles, renderOverview } from './ui/overview';
 import { plantParts } from './scene/plant';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
@@ -16,6 +18,7 @@ import './ui/hud';
 import './editor/editor';
 
 const hudTag = unsafeStatic(HUD_TAG);
+const hintTag = unsafeStatic(HINT_TAG);
 const readEngineer = (): boolean => {
   try { return localStorage.getItem(ENGINEER_KEY) === '1'; } catch { return false; }
 };
@@ -144,18 +147,30 @@ export class HeatPump3dCard extends LitElement {
       color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }
     .setup-banner { margin: 8px 12px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px;
       color: var(--primary-text-color); background: rgba(255, 166, 0, 0.12); border: 1px solid rgba(255, 166, 0, 0.35); }
+    .setup-banner.info { background: rgba(63, 169, 255, 0.1); border-color: rgba(63, 169, 255, 0.35); }
   `];
 
-  /** Quiet note when configured sensors give no usable reading (unmapped roles never count). */
+  /**
+   * One quiet line: the sensor check first (configured sensors with no usable reading; never silenced), then the live
+   * alerts in priority order. Only the first item shows, with "+N more".
+   */
   private _attentionBanner() {
     if (!this._config || !this._hass) return nothing;
     const n = attentionCount(checkSetup(this._hass, this._config, this.language));
-    if (!n) return nothing;
-    return html`<div class="setup-banner" role="status">${n === 1 ? this._t('banner.attention1') : this._t('banner.attention', { n })}</div>`;
+    const items: { text: string; tone: 'warn' | 'info' }[] = n
+      ? [{ text: n === 1 ? this._t('banner.attention1') : this._t('banner.attention', { n }), tone: 'warn' }] : [];
+    if (this._state) items.push(...liveAlerts(this._config, this._hass, this._state, this._alertMemory, Date.now(), this.language));
+    if (!items.length) return nothing;
+    const more = items.length > 1 ? ` · ${this._t('banner.more', { n: items.length - 1 })}` : '';
+    return html`<div class="setup-banner ${items[0].tone === 'info' ? 'info' : ''}" role="status">${items[0].text}${more}</div>`;
   }
+
+  /** When the compressor last started (for the low-ΔT alert); in memory only. */
+  private _alertMemory: AlertMemory = { compressorSince: null };
 
   setConfig(config: unknown): void {
     this._config = validateConfig(config);
+    this._alertMemory = { compressorSince: null };
     this._historyRequest++;
     this._history = undefined;
     this._historyError = false;
@@ -182,6 +197,7 @@ export class HeatPump3dCard extends LitElement {
     this._hass = h;
     if (!this._config) return;
     this._state = _derive(this._config, h, this.language);
+    this._alertMemory = trackCompressor(this._alertMemory, this._state.compressor, Date.now(), this._state.mode);
     this._engine?.apply(this._state);
   }
 
@@ -451,6 +467,10 @@ export class HeatPump3dCard extends LitElement {
             ${reading.cost.value === null ? tr('common.unavailable') : new Intl.NumberFormat(localeOf(l), {
               style: 'currency', currency: reading.cost.currency,
             }).format(reading.cost.value)}</span>` : nothing}
+          ${reading.savings ? html`<span class="savings">${t(l, reading.savings.value >= 0 ? 'eff.saved' : 'eff.costMore', {
+            fuel: t(l, `fuel.${reading.savings.fuel}`),
+            value: new Intl.NumberFormat(localeOf(l), { style: 'currency', currency: reading.savings.currency }).format(Math.abs(reading.savings.value)),
+          })}${reading.savings.estimated ? ` ${t(l, 'eff.estimatedMark')}` : ''}</span>` : nothing}
         </span></summary>
         <p>${reading.detail}</p>
       </details>`)}
@@ -526,9 +546,11 @@ export class HeatPump3dCard extends LitElement {
           aria-label=${tr(this._error ? 'btn.retry3d' : 'btn.show3d')} @click=${() => this._setSchematic(false)}>
           ${tr(this._error ? 'btn.retry3d' : 'btn.show3d.short')}</button>
       </div>` : nothing}
-      ${mode ? html`<p>${mode}</p>` : nothing}
+      ${s && s.mode !== 'unknown' && this._config ? html`<p class="say">${plainStatus(s, this._config, l).text}</p>`
+        : mode ? html`<p>${mode}</p>` : nothing}
       ${available.length ? html`<dl class="readings">
-        ${available.map(([label, value, format]) => html`<div><dt>${label}</dt><dd>${format(value ?? null, l)}</dd></div>`)}
+        ${available.map(([label, value, format]) => html`<div><dt>${label}${format === formatCop
+          ? html`<${hintTag} .topic=${'cop'} .lang=${l}></${hintTag}>` : nothing}</dt><dd>${format(value ?? null, l)}</dd></div>`)}
       </dl>` : nothing}
       ${!mode && !available.length && !s?.efficiency?.periods.length ? html`<p>${e?.duty || e?.flow_temp
         ? tr('status.waiting')
@@ -558,7 +580,7 @@ export class HeatPump3dCard extends LitElement {
     const l = this.language;
     return html`<ha-card lang=${l}>
       <div class="stage ${this._engineer ? 'eng' : ''}">
-        <${hudTag} .state=${this._state} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
+        <${hudTag} .state=${this._state} .status=${this._config ? plainStatus(this._state, this._config, l) : undefined} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
         ${this._setupHint()}
         <div class="view-actions">
           <button type="button" class="view-button" title=${t(l, 'btn.resetView')} aria-label=${t(l, 'btn.resetView')}

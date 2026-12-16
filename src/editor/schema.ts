@@ -106,6 +106,15 @@ export const BOILER_FIELDS: TabSection[] = [{ title: en['f.boilerReadings'], tit
   ent('boiler_electricity', 'f.boiler_electricity', ['sensor']),
 ] }];
 
+/** Live-alert settings, shown at the end of the Check tab. */
+export const ALERT_FIELDS: TabSection[] = [{ title: en['f.alerts'], titleKey: 'f.alerts', fields: [
+  bool('alerts_enabled', 'f.alerts_enabled', ['alerts', 'enabled']),
+  num('stale_minutes', 'f.stale_minutes', ['alerts', 'stale_minutes'], 5, 1440, 5),
+  num('low_dt', 'f.low_dt', ['alerts', 'low_dt'], 0.5, 20, 0.5),
+  bool('alert_backup', 'f.alert_backup', ['alerts', 'backup_heater']),
+  bool('alert_defrost', 'f.alert_defrost', ['alerts', 'defrost']),
+] }];
+
 export const TABS = ['heat_pump', 'tanks', 'circuits', 'zones', 'stats', 'efficiency', 'check'] as const;
 export type TabId = (typeof TABS)[number];
 
@@ -127,6 +136,13 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency
       num('flat_rate_price', 'f.flat_rate_price', ['efficiency', 'flat_rate', 'price'], 0, 1000000, 0.0000001),
       { field: { name: 'flat_rate_currency', label: en['f.flat_rate_currency'], key: 'f.flat_rate_currency', selector: { text: {} } },
         path: ['efficiency', 'flat_rate', 'currency'] },
+    ] },
+    { title: en['f.compare'], titleKey: 'f.compare', fields: [
+      { field: { name: 'compare_fuel', label: en['f.compare_fuel'], key: 'f.compare_fuel', selector: { select: { mode: 'dropdown', options: [
+        { value: 'gas', label: en['f.compare_fuel.gas'], key: 'f.compare_fuel.gas' }, { value: 'oil', label: en['f.compare_fuel.oil'], key: 'f.compare_fuel.oil' },
+      ] } } }, path: ['efficiency', 'compare', 'fuel'] },
+      num('compare_price', 'f.compare_price', ['efficiency', 'compare', 'price'], 0, 100000, 0.0001),
+      num('compare_efficiency', 'f.compare_efficiency', ['efficiency', 'compare', 'efficiency'], 0.3, 1.1, 0.01),
     ] },
     ...COP_PERIODS.map((period): TabSection => ({
       title: COP_PERIOD_LABELS[period],

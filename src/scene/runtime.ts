@@ -27,7 +27,7 @@ import { PIPE_R_ZONE, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLan
 import { plantParts, primaryFlowOn } from './plant';
 import { INDOOR_CHIPS, behindRoute, boilerRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
   directTeeX, type Part, type PipeEnd } from './primary-routes';
-import { framedDistance } from './framing';
+import { cameraView, framedDistance } from './framing';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
@@ -175,9 +175,11 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   disposables.push(env, pmrem);
 
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, 100);
-  camera.position.set(...CAMERA.pos);
+  // No outdoor unit (boiler source): the default view moves right onto the house.
+  const view = cameraView(parts.heatPump);
+  camera.position.set(...view.pos);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(...CAMERA.target);
+  controls.target.set(...view.target);
   disposables.push(controls);
   const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   let reducedMotion = motionQuery?.matches ?? false;
@@ -609,7 +611,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const fanCoils = buildFanCoils(zoneTypes, emitterRoots, byName, emissiveOf, disposables);
   // --- 3D-anchored labels (styled by the card: .chip, .hot, .cold, .off, .engonly, .minor) -------------
   const labelRenderer = new CSS2DRenderer();
-  labelRenderer.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+  // isolate: the labels' own z-indexes stay inside this layer, so the HUD (status line, engineer panel) draws above them
+  labelRenderer.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none;isolation:isolate';
   host.appendChild(labelRenderer.domElement);
   appended.push(labelRenderer.domElement);
   /** Chip label elements and the string each shows, re-filled when the language changes. */
@@ -838,7 +841,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   }
   // Aspect-aware framing: a narrow card pulls the camera back so the outdoor unit and all 8 tiles stay in frame.
   // Only on an actual size change; the user's orbit direction and zoom ratio are kept.
-  let fitDist = new THREE.Vector3(...CAMERA.pos).distanceTo(new THREE.Vector3(...CAMERA.target));
+  let fitDist = new THREE.Vector3(...view.pos).distanceTo(new THREE.Vector3(...view.target));
   let lastW = 0, lastH = 0;
   const offset = new THREE.Vector3();
   function resize() {
@@ -850,7 +853,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     camera.updateProjectionMatrix();
     if (w !== lastW || h !== lastH) {
       lastW = w; lastH = h;
-      const fit = framedDistance(w / h);
+      const fit = framedDistance(w / h, { outdoor: parts.heatPump });
       if (Math.abs(fit - fitDist) > 1e-6) {
         offset.copy(camera.position).sub(controls.target).multiplyScalar(fit / fitDist);
         camera.position.copy(controls.target).add(offset);
@@ -896,8 +899,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       const damping = controls.enableDamping;
       controls.enableDamping = false;
       controls.update();
-      controls.target.set(...CAMERA.target);
-      offset.set(...CAMERA.pos).sub(controls.target).setLength(fitDist);
+      controls.target.set(...view.target);
+      offset.set(...view.pos).sub(controls.target).setLength(fitDist);
       camera.position.copy(controls.target).add(offset);
       controls.update();
       controls.enableDamping = damping;
