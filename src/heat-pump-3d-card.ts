@@ -10,6 +10,7 @@ import { localeOf, readStoredLanguage, resolveLanguage, storeLanguage, t, type L
 import { readText } from './state/read';
 import { attentionCount, checkSetup } from './state/check';
 import { plainStatus } from './state/plain-status';
+import { liveAlerts, trackCompressor, type AlertMemory } from './state/alerts';
 import { fetchHistory, historyEntityIds, overviewStyles, renderOverview } from './ui/overview';
 import { plantParts } from './scene/plant';
 import { SEPARATOR_PLUMBING } from './scene/separator-layout';
@@ -146,18 +147,30 @@ export class HeatPump3dCard extends LitElement {
       color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }
     .setup-banner { margin: 8px 12px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px;
       color: var(--primary-text-color); background: rgba(255, 166, 0, 0.12); border: 1px solid rgba(255, 166, 0, 0.35); }
+    .setup-banner.info { background: rgba(63, 169, 255, 0.1); border-color: rgba(63, 169, 255, 0.35); }
   `];
 
-  /** Quiet note when configured sensors give no usable reading (unmapped roles never count). */
+  /**
+   * One quiet line: the sensor check first (configured sensors with no usable reading; never silenced), then the live
+   * alerts in priority order. Only the first item shows, with "+N more".
+   */
   private _attentionBanner() {
     if (!this._config || !this._hass) return nothing;
     const n = attentionCount(checkSetup(this._hass, this._config, this.language));
-    if (!n) return nothing;
-    return html`<div class="setup-banner" role="status">${n === 1 ? this._t('banner.attention1') : this._t('banner.attention', { n })}</div>`;
+    const items: { text: string; tone: 'warn' | 'info' }[] = n
+      ? [{ text: n === 1 ? this._t('banner.attention1') : this._t('banner.attention', { n }), tone: 'warn' }] : [];
+    if (this._state) items.push(...liveAlerts(this._config, this._hass, this._state, this._alertMemory, Date.now(), this.language));
+    if (!items.length) return nothing;
+    const more = items.length > 1 ? ` · ${this._t('banner.more', { n: items.length - 1 })}` : '';
+    return html`<div class="setup-banner ${items[0].tone === 'info' ? 'info' : ''}" role="status">${items[0].text}${more}</div>`;
   }
+
+  /** When the compressor last started (for the low-ΔT alert); in memory only. */
+  private _alertMemory: AlertMemory = { compressorSince: null };
 
   setConfig(config: unknown): void {
     this._config = validateConfig(config);
+    this._alertMemory = { compressorSince: null };
     this._historyRequest++;
     this._history = undefined;
     this._historyError = false;
@@ -184,6 +197,7 @@ export class HeatPump3dCard extends LitElement {
     this._hass = h;
     if (!this._config) return;
     this._state = _derive(this._config, h, this.language);
+    this._alertMemory = trackCompressor(this._alertMemory, this._state.compressor, Date.now());
     this._engine?.apply(this._state);
   }
 

@@ -550,6 +550,12 @@ export const en = {
   'hint.dt': 'The temperature difference between the water leaving and coming back. About 5 °C is typical when heating.',
   'hint.defrost': 'In cold, damp weather ice forms on the outdoor unit. The heat pump melts it for a few minutes, then carries on heating.',
   'hint.buffer': 'A tank of warm water between the heat pump and the house. It smooths out demand so the heat pump runs longer and steadier.',
+  'alert.stale1': '{name} hasn\'t updated for over {min} minutes',
+  'alert.stale': '{n} readings haven\'t updated for over {min} minutes',
+  'alert.backupHeater': 'The backup heater is on. It uses much more electricity.',
+  'alert.defrost': 'Melting ice on the outdoor unit. Heating pauses for a few minutes.',
+  'alert.lowDt': 'The water comes back almost as warm as it left ({dt} °C apart). Check that pumps and valves are open.',
+  'banner.more': '+{n} more',
 } as const;
 
 export type TKey = keyof typeof en;
