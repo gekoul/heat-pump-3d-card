@@ -529,6 +529,17 @@ export const en = {
   'wiz.skip': 'Skip',
   'wiz.apply': 'Apply',
   'wiz.rerun': 'Run quick setup',
+  'say.heating': 'Heating the house',
+  'say.dhw': 'Heating hot water',
+  'say.defrost': 'Melting ice on the outdoor unit',
+  'say.auxiliary': 'Backup heater helping',
+  'say.cooling': 'Cooling the house',
+  'say.circulating': 'Moving water, not heating',
+  'say.idle': 'Resting',
+  'say.waiting': 'Waiting for readings',
+  'say.boilerHeating': 'Boiler heating the house',
+  'say.boilerDhw': 'Boiler heating hot water',
+  'say.how': '{cop}× more heat than the electricity it uses',
 } as const;
 
 export type TKey = keyof typeof en;
