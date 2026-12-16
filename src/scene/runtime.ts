@@ -611,7 +611,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const fanCoils = buildFanCoils(zoneTypes, emitterRoots, byName, emissiveOf, disposables);
   // --- 3D-anchored labels (styled by the card: .chip, .hot, .cold, .off, .engonly, .minor) -------------
   const labelRenderer = new CSS2DRenderer();
-  labelRenderer.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+  // isolate: the labels' own z-indexes stay inside this layer, so the HUD (status line, engineer panel) draws above them
+  labelRenderer.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none;isolation:isolate';
   host.appendChild(labelRenderer.domElement);
   appended.push(labelRenderer.domElement);
   /** Chip label elements and the string each shows, re-filled when the language changes. */

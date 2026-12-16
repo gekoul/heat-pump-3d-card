@@ -53,6 +53,11 @@ const config = {
     { name: 'Kitchen', type: 'radiator', control: RAD },
     { name: 'Lounge', type: 'fan_coil', control: FC, valve: FC_VALVE }],
   circuits: { direct: DIRECT },
+  // savings vs a gas boiler, from a flat electricity rate (marked estimated)
+  efficiency: {
+    periods: { day: { electricity: 'sensor.heat_pump_energy_today', heat: 'sensor.heat_pump_heat_today' } },
+    flat_rate: { price: 0.25, currency: 'EUR' }, compare: { fuel: 'gas', price: 0.1 },
+  },
 };
 /** Fan coil driven by a `fan.*` entity with no valve: water flows whenever the direct pump runs. */
 const valvelessConfig = { ...config, zones: [ufh(0), ufh(1), config.zones[2], { name: 'Lounge', type: 'fan_coil', control: FC_FAN }] };
@@ -195,6 +200,13 @@ const WIZ_REGISTRY: Pick<HomeAssistant, 'entities' | 'devices'> = {
   devices: { ecodan: { name: 'Ecodan', manufacturer: 'Mitsubishi Electric', model: 'ATW' } },
 };
 
+/** Boiler only, behind a low-loss header: boiler tiles, the camera on the house. */
+const boilerOnlyConfig = separatedConfig('header', { source: 'boiler', entities: {
+  outdoor_temp: E.outdoor_temp, secondary_pump_power: E.secondary_pump_power, ...BOILER } });
+/** The default plant with a backup-heater signal, for the alerts sample. */
+const AUX = 'binary_sensor.backup_heater';
+const alertsConfig = { ...config, entities: { ...config.entities, auxiliary_heat: AUX } };
+
 interface Sample { rows: Row[]; config?: object; registry?: Pick<HomeAssistant, 'entities' | 'devices'> }
 const SCENES: Record<string, Sample> = {
   heating: { rows: [...plantRows('Heating', '1620', '36', '5.3'), ...common({}), ...ufhRows(['off', 'on']),
@@ -270,6 +282,14 @@ const SCENES: Record<string, Sample> = {
   // first run: no sensors mapped, a MELCloud device in the registry; "show editor" opens the setup wizard
   'setup wizard': { config: { template: 'buffered', entities: {} }, rows: WIZ_ROWS, registry: WIZ_REGISTRY },
   'direct defrost': { config: directCylinderConfig, rows: directRows('Defrost', '1900', '0', { flow: '27.5', ret: '29.0', out: '-1.5', rad: 'idle' }) },
+  'boiler only': { config: boilerOnlyConfig, rows: [...boilerRows('on', 'on', '63.5', '49.0'), [E.secondary_pump_power, '36', 'W'],
+    ...common({}), ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
+  // defrost on the default plant: the pill's (i) and the blue info banner
+  defrost: { rows: [...plantRows('Defrost', '1900', '36', '0'), ...common({ flow: '27.5', ret: '29.0', out: '-1.5' }),
+    ...ufhRows(['off', 'on']), pump('35'), ...direct('heating', 'idle', 'off')] },
+  // one offline sensor plus the backup heater: the banner shows the first item and "+1 more"
+  alerts: { config: alertsConfig, rows: [...plantRows('Heating', '3900', '36', '5.1'), ...common({ out: 'unavailable', flow: '35.0', ret: '31.2' }),
+    [AUX, 'on'], ...ufhRows(['off', 'on']), pump('35'), ...direct('heating', 'heating', 'on')] },
 };
 
 const toHass = (rows: Row[], registry?: Sample['registry']): HomeAssistant => ({

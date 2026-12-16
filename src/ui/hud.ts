@@ -27,7 +27,7 @@ export class Hp3dHud extends LitElement {
   lang: Lang = 'en';
 
   static styles = css`
-    :host { position: absolute; inset: 0; pointer-events: none; color: #e9eef8;
+    :host { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #e9eef8;
       font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, system-ui, sans-serif)); }
     .top { position: absolute; left: 22px; top: 16px; display: flex; gap: 32px; }
     .n { font-weight: 200; font-size: clamp(26px, 4.2vw, 44px); letter-spacing: -0.02em; line-height: 1; }
@@ -64,7 +64,9 @@ export class Hp3dHud extends LitElement {
       .l { font-size: 9px; letter-spacing: 0.1em; margin-top: 5px; }
       .pill { right: auto; left: 14px; top: 64px; padding: 4px 10px 4px 8px; font-size: 11px; }
       .eng { top: 122px; max-height: calc(100% - 172px); }
-      .say, .say.below { left: 14px; top: 96px; max-width: calc(100% - 28px); font-size: 11.5px; }
+      /* Over the small scene: a soft backing keeps it readable above the 3D labels. */
+      .say, .say.below { left: 14px; top: 96px; max-width: calc(100% - 28px); font-size: 11.5px; z-index: 1;
+        padding: 2px 8px; border-radius: 8px; background: rgba(10, 14, 24, 0.72); }
       .say .long { display: none; }
       .say .short { display: inline; }
     }
