@@ -562,6 +562,17 @@ export const en = {
   'f.low_dt': 'Warn when supply and return are closer than (°C)',
   'f.alert_backup': 'Warn when the backup heater is on',
   'f.alert_defrost': 'Tell me when it is defrosting',
+  'eff.saved': 'Saved vs a {fuel} boiler {value}',
+  'eff.costMore': 'Cost more than a {fuel} boiler {value}',
+  'eff.estimatedMark': '(estimated)',
+  'fuel.gas': 'gas',
+  'fuel.oil': 'oil',
+  'f.compare': 'Compare with a boiler (optional)',
+  'f.compare_fuel': 'Boiler fuel',
+  'f.compare_fuel.gas': 'Gas',
+  'f.compare_fuel.oil': 'Oil',
+  'f.compare_price': 'Fuel price (gas per kWh, oil per litre; 1 L ≈ 10 kWh)',
+  'f.compare_efficiency': 'Boiler efficiency (0.9 = 90 %)',
 } as const;
 
 export type TKey = keyof typeof en;

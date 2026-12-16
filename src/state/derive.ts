@@ -281,7 +281,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
 
   const { scope, defrost } = cfg.efficiency;
   const periods = hasHeatPump ? readPeriodCop(cfg.efficiency, hass, lang) : [];
-  const efficiency = { periods: allowHeatPumpCop ? periods : periods.map((reading) => ({
+  const efficiency = { periods: allowHeatPumpCop ? periods : periods.map(({ savings: _savings, ...reading }) => ({
     ...reading, cop: null, detail: tr('effd.hpOnly'),
   })), scope, defrost };
   return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps,

@@ -467,6 +467,10 @@ export class HeatPump3dCard extends LitElement {
             ${reading.cost.value === null ? tr('common.unavailable') : new Intl.NumberFormat(localeOf(l), {
               style: 'currency', currency: reading.cost.currency,
             }).format(reading.cost.value)}</span>` : nothing}
+          ${reading.savings ? html`<span class="savings">${t(l, reading.savings.value >= 0 ? 'eff.saved' : 'eff.costMore', {
+            fuel: t(l, `fuel.${reading.savings.fuel}`),
+            value: new Intl.NumberFormat(localeOf(l), { style: 'currency', currency: reading.savings.currency }).format(Math.abs(reading.savings.value)),
+          })}${reading.savings.estimated ? ` ${t(l, 'eff.estimatedMark')}` : ''}</span>` : nothing}
         </span></summary>
         <p>${reading.detail}</p>
       </details>`)}

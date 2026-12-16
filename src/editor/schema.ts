@@ -137,6 +137,13 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency
       { field: { name: 'flat_rate_currency', label: en['f.flat_rate_currency'], key: 'f.flat_rate_currency', selector: { text: {} } },
         path: ['efficiency', 'flat_rate', 'currency'] },
     ] },
+    { title: en['f.compare'], titleKey: 'f.compare', fields: [
+      { field: { name: 'compare_fuel', label: en['f.compare_fuel'], key: 'f.compare_fuel', selector: { select: { mode: 'dropdown', options: [
+        { value: 'gas', label: en['f.compare_fuel.gas'], key: 'f.compare_fuel.gas' }, { value: 'oil', label: en['f.compare_fuel.oil'], key: 'f.compare_fuel.oil' },
+      ] } } }, path: ['efficiency', 'compare', 'fuel'] },
+      num('compare_price', 'f.compare_price', ['efficiency', 'compare', 'price'], 0, 100000, 0.0001),
+      num('compare_efficiency', 'f.compare_efficiency', ['efficiency', 'compare', 'efficiency'], 0.3, 1.1, 0.01),
+    ] },
     ...COP_PERIODS.map((period): TabSection => ({
       title: COP_PERIOD_LABELS[period],
       titleKey: `period.${period}` as const,

@@ -1,4 +1,4 @@
-import { COP_PERIODS, type CopPeriod, type HeatPumpCardConfig } from '../config';
+import { COP_PERIODS, type CopPeriod, type Fuel, type HeatPumpCardConfig } from '../config';
 import type { HomeAssistant } from '../types';
 import { readNumber, readStat } from './read';
 import { t, type Lang } from '../i18n';
@@ -9,7 +9,23 @@ export interface PeriodCop {
   heatKwh: number | null;
   electricityKwh: number | null;
   cost?: { value: number | null; currency: string; estimated: boolean };
+  /** Compared with a gas or oil boiler making the same heat; negative when the heat pump cost more. */
+  savings?: Savings;
   detail: string;
+}
+
+/** Heating oil: about 10 kWh per litre (the editor says so beside the price). */
+export const OIL_KWH_PER_LITRE = 10;
+export interface Savings { value: number; currency: string; estimated: boolean; fuel: Fuel }
+
+/** heat ÷ boiler efficiency × fuel price − the heat pump's cost; null without a price, a heat figure or a known cost. */
+export function savingsFor(reading: Pick<PeriodCop, 'heatKwh' | 'cost'>, compare: HeatPumpCardConfig['efficiency']['compare']): Savings | null {
+  const cost = reading.cost;
+  if (!compare || reading.heatKwh === null || reading.heatKwh < 0 || !cost || cost.value === null || !Number.isFinite(cost.value)) return null;
+  const perKwh = compare.fuel === 'oil' ? compare.price / OIL_KWH_PER_LITRE : compare.price;
+  const value = reading.heatKwh / compare.efficiency * perKwh - cost.value;
+  // Period heat always comes from a meter, so the cost is the only input that can be an estimate.
+  return Number.isFinite(value) ? { value, currency: cost.currency, estimated: cost.estimated, fuel: compare.fuel } : null;
 }
 
 export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeAssistant, lang: Lang = 'en'): PeriodCop[] {
@@ -50,6 +66,7 @@ export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeA
       if (Number.isFinite(ratio)) cop = ratio;
       detail = cop === null ? t(lang, 'effd.outOfRange') : verifiedReset ? t(lang, 'effd.matching') : t(lang, 'effd.configured');
     }
-    return [{ period, cop, heatKwh, electricityKwh, detail, ...(cost ? { cost } : {}) }];
+    const savings = savingsFor({ heatKwh, cost }, cfg.compare);
+    return [{ period, cop, heatKwh, electricityKwh, detail, ...(cost ? { cost } : {}), ...(savings ? { savings } : {}) }];
   });
 }
