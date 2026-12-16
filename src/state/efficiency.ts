@@ -14,6 +14,9 @@ export interface PeriodCop {
   detail: string;
 }
 
+/** Three-letter energy units that are not currencies: an energy sensor picked as the cost sensor gives no cost. */
+const ENERGY_UNITS: ReadonlySet<string> = new Set(['KWH', 'MWH', 'GWH']);
+
 /** Heating oil: about 10 kWh per litre (the editor says so beside the price). */
 export const OIL_KWH_PER_LITRE = 10;
 export interface Savings { value: number; currency: string; estimated: boolean; fuel: Fuel }
@@ -43,7 +46,7 @@ export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeA
     const estimatedCost = rate && electricityKwh !== null && electricityKwh >= 0
       && electricity?.attributes.status !== 'paused' ? rate.price * electricityKwh : NaN;
     const cost = costSensor
-      ? { value: /^[A-Z]{3}$/.test(sensorCurrency) && costEntity?.attributes.status !== 'paused'
+      ? { value: /^[A-Z]{3}$/.test(sensorCurrency) && !ENERGY_UNITS.has(sensorCurrency) && costEntity?.attributes.status !== 'paused'
         ? costSensor.value : null, currency: sensorCurrency, estimated: false }
       : rate && pair.electricity
         ? { value: Number.isFinite(estimatedCost) ? estimatedCost : null, currency: rate.currency, estimated: true }
@@ -66,7 +69,8 @@ export function readPeriodCop(cfg: HeatPumpCardConfig['efficiency'], hass: HomeA
       if (Number.isFinite(ratio)) cop = ratio;
       detail = cop === null ? t(lang, 'effd.outOfRange') : verifiedReset ? t(lang, 'effd.matching') : t(lang, 'effd.configured');
     }
-    const savings = savingsFor({ heatKwh, cost }, cfg.compare);
+    // Savings only from readings that passed every COP check (not paused, separate meters, matching resets).
+    const savings = cop === null ? null : savingsFor({ heatKwh, cost }, cfg.compare);
     return [{ period, cop, heatKwh, electricityKwh, detail, ...(cost ? { cost } : {}), ...(savings ? { savings } : {}) }];
   });
 }

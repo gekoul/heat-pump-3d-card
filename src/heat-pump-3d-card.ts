@@ -197,7 +197,7 @@ export class HeatPump3dCard extends LitElement {
     this._hass = h;
     if (!this._config) return;
     this._state = _derive(this._config, h, this.language);
-    this._alertMemory = trackCompressor(this._alertMemory, this._state.compressor, Date.now());
+    this._alertMemory = trackCompressor(this._alertMemory, this._state.compressor, Date.now(), this._state.mode);
     this._engine?.apply(this._state);
   }
 

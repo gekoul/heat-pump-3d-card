@@ -3,7 +3,7 @@ import type { HeatPumpCardConfig, RoleName } from '../config';
 import { formatNumber, t, type Lang, type TKey } from '../i18n';
 import type { HomeAssistant } from '../types';
 import { relevantRoles, ROLE_KIND } from './check';
-import type { PlantState } from './derive';
+import type { Mode, PlantState } from './derive';
 import { readNumber, readOnOff, type NumberKind } from './read';
 
 export type AlertId = 'stale' | 'backup_heater' | 'defrost' | 'low_dt';
@@ -14,11 +14,16 @@ export interface AlertMemory { compressorSince: number | null }
 /** Low ΔT is only trusted after the compressor has run this long without a break (start-up is noisy). */
 export const LOW_DT_SETTLE_MS = 10 * 60 * 1000;
 
-/** Numeric readings that should report regularly; on/off and text roles legitimately sit unchanged for hours. */
-const STALE_ROLES: RoleName[] = ['flow_temp', 'return_temp', 'power', 'outdoor_temp', 'boiler_supply', 'boiler_return'];
+/**
+ * Numeric readings that change while the heat source runs. Checked only then: report-on-change sensors (a 0 W meter at
+ * night, a coarse outdoor probe) legitimately sit silent for hours, so outdoor temperature is not checked at all.
+ */
+const STALE_ROLES: RoleName[] = ['flow_temp', 'return_temp', 'power', 'boiler_supply', 'boiler_return'];
+/** Modes after which supply and return need time to settle again; the low-ΔT wait restarts. */
+const UNSETTLED: ReadonlySet<Mode> = new Set(['defrost', 'dhw', 'auxiliary', 'cooling']);
 
-export function trackCompressor(prev: AlertMemory, compressor: boolean | null, now: number): AlertMemory {
-  if (compressor !== true) return { compressorSince: null };
+export function trackCompressor(prev: AlertMemory, compressor: boolean | null, now: number, mode: Mode = 'heating'): AlertMemory {
+  if (compressor !== true || UNSETTLED.has(mode)) return { compressorSince: null };
   return { compressorSince: prev.compressorSince ?? now };
 }
 
@@ -31,7 +36,8 @@ export function liveAlerts(cfg: HeatPumpCardConfig, hass: HomeAssistant, state: 
 
   // Stale: only `last_reported` (updated on every report, even with an unchanged value); never `last_updated`.
   const relevant = new Set(relevantRoles(cfg));
-  const stale = STALE_ROLES.filter((role) => {
+  const running = state.compressor === true || state.boiler?.running === true;
+  const stale = !running ? [] : STALE_ROLES.filter((role) => {
     const id = cfg.entities[role];
     if (!id || !relevant.has(role)) return false;
     if (readNumber(hass, id, ROLE_KIND[role] as NumberKind) === null) return false;   // offline/unusable: the sensor check's job

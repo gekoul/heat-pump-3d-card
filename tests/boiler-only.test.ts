@@ -17,6 +17,24 @@ async function hud(entities: Record<string, string>, states: Record<string, Ent>
   return el;
 }
 
+describe('boiler off', () => {
+  it('boiler_off_is_resting', async () => {
+    const { validateConfig } = await import('../src/config');
+    const { deriveState } = await import('../src/state/derive');
+    const { plainStatus } = await import('../src/state/plain-status');
+    const cfg = validateConfig({ template: 'separated', separator: 'header', source: 'boiler',
+      entities: { boiler_running: 'binary_sensor.b', boiler_supply: 'sensor.s', boiler_return: 'sensor.r' } });
+    const hass = { states: {
+      'binary_sensor.b': { entity_id: 'binary_sensor.b', state: 'off', attributes: {} },
+      'sensor.s': { entity_id: 'sensor.s', state: '45', attributes: { unit_of_measurement: '°C' } },
+      'sensor.r': { entity_id: 'sensor.r', state: '40', attributes: { unit_of_measurement: '°C' } },
+    } } as never;
+    const s = deriveState(cfg, hass);
+    expect(s.mode).toBe('idle');
+    expect(plainStatus(s, cfg, 'en').text).toBe('Resting');
+  });
+});
+
 describe('boiler-only headline', () => {
   it('boiler_availability', () => {
     expect(kpiAvailability(validateConfig({ ...BOILER, entities: { boiler_supply: 'sensor.s', boiler_running: 'binary_sensor.b' } })))

@@ -573,6 +573,7 @@ export const en = {
   'f.compare_fuel.oil': 'Oil',
   'f.compare_price': 'Fuel price (gas per kWh, oil per litre; 1 L ≈ 10 kWh)',
   'f.compare_efficiency': 'Boiler efficiency (0.9 = 90 %)',
+  'why.boilerOff': 'boiler off',
 } as const;
 
 export type TKey = keyof typeof en;

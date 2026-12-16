@@ -555,4 +555,5 @@ export const el: Record<TKey, string> = {
   'f.compare_fuel.oil': 'Πετρέλαιο',
   'f.compare_price': 'Τιμή καυσίμου (αέριο ανά kWh, πετρέλαιο ανά λίτρο· 1 L ≈ 10 kWh)',
   'f.compare_efficiency': 'Απόδοση λέβητα (0,9 = 90 %)',
+  'why.boilerOff': 'λέβητας εκτός',
 };

@@ -55,6 +55,23 @@ describe('savings vs a boiler', () => {
     expect(day(paused, meters('30', '2', 'EUR', { 'sensor.e': ['8', 'kWh', { status: 'paused' }] })).savings).toBeUndefined();
   });
 
+  it('savings_follow_cop_checks', () => {
+    const compare = efficiency({ compare: { price: 0.1 } });
+    expect(day(compare, meters('30', '2', 'EUR', { 'sensor.h': ['30', 'kWh', { status: 'paused' }] })).savings).toBeUndefined();
+    const same = validateConfig({ template: 'direct', efficiency: { periods: { day: { heat: 'sensor.e', electricity: 'sensor.e', cost: 'sensor.cost' } },
+      compare: { price: 0.1 } } }).efficiency;
+    expect(day(same, meters('30')).savings).toBeUndefined();
+    const reset = (at: string) => ({ last_reset: at });
+    expect(day(compare, meters('30', '2', 'EUR', { 'sensor.h': ['30', 'kWh', reset('2026-12-16T00:00:00Z')],
+      'sensor.e': ['8', 'kWh', reset('2026-12-15T00:00:00Z')] })).savings).toBeUndefined();
+  });
+
+  it('energy_unit_is_not_a_currency', () => {
+    const r = day(efficiency({ compare: { price: 0.1 } }), meters('30', '2', 'kWh'));
+    expect(r.cost?.value).toBeNull();
+    expect(r.savings).toBeUndefined();
+  });
+
   it('hybrid_needs_heat_pump_only', () => {
     const cfg = (hpOnly: boolean) => validateConfig({ template: 'separated', source: 'hybrid',
       efficiency: { periods: { day: DAY }, compare: { price: 0.1 }, heat_pump_only: hpOnly } });

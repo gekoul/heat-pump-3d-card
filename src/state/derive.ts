@@ -168,6 +168,9 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
   } else if (!hasHeatPump && boiler?.running === true && diverter !== null) {
     mode = diverter === 'dhw' ? 'dhw' : 'heating';
     reasons.mode = tr('why.boilerRoute');
+  } else if (!hasHeatPump && boiler?.running === false) {
+    mode = primaryFlow === true ? 'circulating' : 'idle';
+    reasons.mode = tr('why.boilerOff');
   } else if (compressor === true && diverter === 'dhw') {
     mode = 'dhw';
     reasons.mode = tr('why.dhwRoute');

@@ -27,8 +27,26 @@ function setup(entities: Record<string, string>, states: Record<string, Ent>, ov
 const alerts = (s: ReturnType<typeof setup>, memory: AlertMemory = idle) => liveAlerts(s.cfg, s.hass, s.state, memory, NOW, 'en');
 
 describe('live alerts', () => {
+  it('stale_only_while_running', () => {
+    const run = (comp: string, role = 'flow_temp') => setup({ [role]: 'sensor.f', compressor_running: 'binary_sensor.c' },
+      { 'sensor.f': { state: role === 'power' ? '0' : '35', unit: role === 'power' ? 'W' : '°C' }, 'binary_sensor.c': { state: comp } }, {},
+      { 'sensor.f': ago(300) });
+    expect(alerts(run('off'))).toEqual([]);
+    expect(alerts(run('off', 'power'))).toEqual([]);
+    expect(alerts(run('on')).map((a) => a.id)).toEqual(['stale']);
+    expect(alerts(run('on', 'outdoor_temp'))).toEqual([]);
+  });
+
+  it('low_dt_restarts_after_defrost', () => {
+    expect(trackCompressor({ compressorSince: 5 }, true, 9, 'defrost')).toEqual({ compressorSince: null });
+    expect(trackCompressor({ compressorSince: 5 }, true, 9, 'dhw')).toEqual({ compressorSince: null });
+    expect(trackCompressor({ compressorSince: null }, true, 9, 'heating')).toEqual({ compressorSince: 9 });
+    expect(trackCompressor({ compressorSince: 5 }, true, 9, 'unknown')).toEqual({ compressorSince: 5 });
+  });
+
   it('stale_needs_last_reported', () => {
-    const flow = (reported?: string, state = '35') => setup({ flow_temp: 'sensor.f' }, { 'sensor.f': { state, unit: '°C' } }, {},
+    const flow = (reported?: string, state = '35') => setup({ flow_temp: 'sensor.f', compressor_running: 'binary_sensor.c' },
+      { 'sensor.f': { state, unit: '°C' }, 'binary_sensor.c': { state: 'on' } }, {},
       reported ? { 'sensor.f': reported } : {});
     expect(alerts(flow())).toEqual([]);
     expect(alerts(flow(ago(59)))).toEqual([]);
@@ -37,14 +55,15 @@ describe('live alerts', () => {
     expect(one[0]).toMatchObject({ id: 'stale', tone: 'warn',
       text: t('en', 'alert.stale1', { name: t('en', 'f.flow_temp'), min: 60 }) });
     expect(alerts(flow(ago(120), 'unavailable'))).toEqual([]);
-    const two = setup({ flow_temp: 'sensor.f', return_temp: 'sensor.r' },
-      { 'sensor.f': { state: '35', unit: '°C' }, 'sensor.r': { state: '30', unit: '°C' } }, {},
+    const two = setup({ flow_temp: 'sensor.f', return_temp: 'sensor.r', compressor_running: 'binary_sensor.c' },
+      { 'sensor.f': { state: '35', unit: '°C' }, 'sensor.r': { state: '30', unit: '°C' }, 'binary_sensor.c': { state: 'on' } }, {},
       { 'sensor.f': ago(90), 'sensor.r': ago(90) });
     expect(alerts(two)[0].text).toBe(t('en', 'alert.stale', { n: 2, min: 60 }));
   });
 
   it('stale_minutes_setting', () => {
-    const s = setup({ flow_temp: 'sensor.f' }, { 'sensor.f': { state: '35', unit: '°C' } }, { alerts: { stale_minutes: 30 } },
+    const s = setup({ flow_temp: 'sensor.f', compressor_running: 'binary_sensor.c' },
+      { 'sensor.f': { state: '35', unit: '°C' }, 'binary_sensor.c': { state: 'on' } }, { alerts: { stale_minutes: 30 } },
       { 'sensor.f': ago(31) });
     expect(alerts(s).map((a) => a.id)).toEqual(['stale']);
   });
