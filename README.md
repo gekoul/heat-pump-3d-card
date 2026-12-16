@@ -267,6 +267,29 @@ efficiency:
       cost: sensor.heat_pump_cost_this_month
 ```
 
+## At a glance
+
+- **Status sentence:** the top of the card says in plain words what the system is doing, such as *Heating the house · 4.1× more heat than the electricity it uses*. Narrow cards show a shorter form.
+- **What does this mean?** Select the small **i** next to COP, ΔT, defrost or the buffer reading for a one-line explanation.
+- **Alerts:** the card warns when a reading stops updating, when the backup heater is on, during defrost, and when supply and return stay too close after the compressor has run for 10 minutes. Change or switch them off under **Alerts** in the editor's **Check** tab. Alerts use live readings only.
+- **Boiler-only plants:** a boiler source shows boiler supply, return and on/off tiles, and the camera frames the house without an outdoor unit.
+- **Savings vs a boiler:** under **Efficiency → Compare with a boiler**, choose gas or oil, the fuel price (gas per kWh, oil per litre; 1 L ≈ 10 kWh) and the boiler efficiency (0.9 by default). Each period with heat and cost then shows what you saved, or what it cost more, against that boiler. It is marked *(estimated)* when the cost comes from a flat rate. On a parallel hybrid it needs **COP meters cover the heat pump alone**.
+
+```yaml
+efficiency:
+  compare:
+    fuel: gas
+    price: 0.11
+    efficiency: 0.9
+alerts:
+  stale_minutes: 60
+  low_dt: 2
+```
+
+## Beta versions
+
+New features first ship as betas: GitHub pre-releases named like `v1.0.0-beta.1`. HACS installs the latest stable release unless you ask for another. To try a beta, open the card in HACS, select **Download** (or **Redownload**), and pick the beta under **Need a different version?**. The stable release (v1.0.0) follows when the beta has settled.
+
 ## License
 
 MIT. The 3D models are original. See [ASSETS.md](ASSETS.md) for asset provenance.
