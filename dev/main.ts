@@ -144,6 +144,32 @@ const boilerDhwEntities = {
 };
 /** Parallel hybrid: the heat pump's sensors, its cylinder and the boiler's readings. */
 const hybridEntities = { ...heatingEntities, dhw_top: E.dhw_top, dhw_bottom: E.dhw_bottom, ...BOILER };
+/** The burner's own readings, mapped on the fuel samples (each fuel shows the ones that apply to it). */
+const BURNER = {
+  boiler_modulation: 'sensor.boiler_modulation', boiler_flue_temp: 'sensor.boiler_flue',
+  boiler_status: 'sensor.boiler_status', pellet_level: 'sensor.boiler_pellet_level', oil_tank_level: 'sensor.boiler_oil_tank',
+};
+const FUEL_USE = 'sensor.boiler_fuel_today';
+/** Boiler only on a four-port buffer, one fuel: its readings, its fuel use today and a price. */
+const fuelConfig = (fuel: string, price: number, extra: object = {}) => separatedConfig('buffer', {
+  source: 'boiler', boiler: { fuel, price, currency: 'EUR' }, entities: { ...boilerEntities, ...BURNER },
+  efficiency: { periods: { day: { fuel: FUEL_USE } } }, ...extra,
+});
+const fuelSamples = {
+  gas: fuelConfig('gas', 0.1), electric: fuelConfig('electric', 0.25), oil: fuelConfig('oil', 1.15), pellet: fuelConfig('pellet', 0.38),
+};
+/** Pellet boiler beside a heat pump on the two-pipe buffer. */
+const pelletHybridConfig = separatedConfig('buffer_2', { source: 'hybrid', boiler: { fuel: 'pellet', price: 0.38, currency: 'EUR' },
+  dhw: { enabled: true, litres: 200 }, entities: { ...hybridEntities, ...BURNER }, efficiency: { periods: { day: { fuel: FUEL_USE } } } });
+/** The burner's readings: burner on/off, modulation, flue, status text, pellet level, oil tank and today's fuel use. */
+const burnerRows = (on: boolean, mod: string, fuelUse: [string, string]): Row[] => [
+  ...boilerRows(on ? 'on' : 'off', on ? 'on' : 'off', on ? '64.0' : '41.0', on ? '50.5' : '39.5'),
+  ['sensor.boiler_modulation', on ? mod : '0', '%'], ['sensor.boiler_flue', on ? '118' : '46', '°C'],
+  ['sensor.boiler_status', on ? 'Burning' : 'Standby'], ['sensor.boiler_pellet_level', '62', '%'],
+  ['sensor.boiler_oil_tank', '740', 'L'], [FUEL_USE, fuelUse[0], fuelUse[1]],
+  [E.secondary_pump_power, '36', 'W'], ...common({ bufT: on ? '55.0' : '44.0', bufB: on ? '46.0' : '38.5' }),
+  ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8'),
+];
 
 /** Rows for the direct samples: no secondary pump, no buffer probes. */
 const directRows = (duty: string, power: string, heat: string, o: Partial<Record<string, string>> = {}, valves: string[] = ['off', 'on']): Row[] => [
@@ -284,6 +310,14 @@ const SCENES: Record<string, Sample> = {
   'direct defrost': { config: directCylinderConfig, rows: directRows('Defrost', '1900', '0', { flow: '27.5', ret: '29.0', out: '-1.5', rad: 'idle' }) },
   'boiler only': { config: boilerOnlyConfig, rows: [...boilerRows('on', 'on', '63.5', '49.0'), [E.secondary_pump_power, '36', 'W'],
     ...common({}), ...ufhRows(['off', 'on']), pump('35'), climate(RAD, 'heating', '20.8')] },
+  // one sample per boiler fuel (gas and electric on the wall, oil and pellet on the floor); pellet at 30 % and off
+  'boiler gas': { config: fuelSamples.gas, rows: burnerRows(true, '100', ['6.2', 'm³']) },
+  'boiler electric': { config: fuelSamples.electric, rows: burnerRows(true, '100', ['24.0', 'kWh']) },
+  'boiler oil': { config: fuelSamples.oil, rows: burnerRows(true, '100', ['5.4', 'L']) },
+  'boiler pellet': { config: fuelSamples.pellet, rows: burnerRows(true, '100', ['12.0', 'kg']) },
+  'pellet 30 %': { config: fuelSamples.pellet, rows: burnerRows(true, '30', ['12.0', 'kg']) },
+  'pellet off': { config: fuelSamples.pellet, rows: burnerRows(false, '0', ['12.0', 'kg']) },
+  'pellet hybrid': { config: pelletHybridConfig, rows: [...plantRows('Idle', '19', '36', '0'), ...burnerRows(true, '70', ['9.5', 'kg'])] },
   // defrost on the default plant: the pill's (i) and the blue info banner
   defrost: { rows: [...plantRows('Defrost', '1900', '36', '0'), ...common({ flow: '27.5', ret: '29.0', out: '-1.5' }),
     ...ufhRows(['off', 'on']), pump('35'), ...direct('heating', 'idle', 'off')] },

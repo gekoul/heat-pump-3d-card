@@ -1,7 +1,7 @@
 /** Pure helpers for the options editor: immutable updates that keep YAML-only keys, aligned list rows, form schemas. */
 import { en, type TKey } from '../i18n/en';
 import { COP_PERIODS, COP_PERIOD_LABELS,
-  defaultCircuit, legacyZones, MAX_STATISTICS, MAX_ZONES, type Circuit, type RoleName, type ZoneType,
+  defaultCircuit, legacyZones, MAX_STATISTICS, MAX_ZONES, type BoilerFuel, type Circuit, type RoleName, type ZoneType,
 } from '../config';
 
 type Raw = Record<string, any>;
@@ -97,6 +97,13 @@ const num = (name: string, key: TKey, path: Path, min: number, max: number, step
 const bool = (name: string, key: TKey, path: Path): TabField =>
   ({ field: { name, label: en[key], key, selector: { boolean: {} } }, path });
 
+/** The boiler's price (labelled per fuel: per the unit of its fuel-use sensor) and currency. */
+export const boilerCostFields = (fuel: BoilerFuel): TabSection[] => [{ title: en['f.boilerCost'], titleKey: 'f.boilerCost', fields: [
+  num('boiler_price', `f.boiler_price.${fuel}`, ['boiler', 'price'], 0, 100000, 0.0001),
+  { field: { name: 'boiler_currency', label: en['f.boiler_currency'], key: 'f.boiler_currency', selector: { text: {} } },
+    path: ['boiler', 'currency'] },
+] }];
+
 export const BOILER_FIELDS: TabSection[] = [{ title: en['f.boilerReadings'], titleKey: 'f.boilerReadings', fields: [
   ent('boiler_running', 'f.boiler_running', ['binary_sensor', 'switch', 'sensor']),
   ent('boiler_pump', 'f.boiler_pump', ['binary_sensor', 'switch', 'sensor']),
@@ -104,6 +111,11 @@ export const BOILER_FIELDS: TabSection[] = [{ title: en['f.boilerReadings'], tit
   ent('boiler_return', 'f.boiler_return', ['sensor']),
   ent('boiler_fuel_energy', 'f.boiler_fuel_energy', ['sensor']),
   ent('boiler_electricity', 'f.boiler_electricity', ['sensor']),
+  ent('boiler_modulation', 'f.boiler_modulation', ['sensor']),
+  ent('boiler_flue_temp', 'f.boiler_flue_temp', ['sensor']),
+  ent('boiler_status', 'f.boiler_status', ['sensor']),
+  ent('pellet_level', 'f.pellet_level', ['sensor']),
+  ent('oil_tank_level', 'f.oil_tank_level', ['sensor']),
 ] }];
 
 /** Live-alert settings, shown at the end of the Check tab. */
@@ -140,6 +152,7 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency
     { title: en['f.compare'], titleKey: 'f.compare', fields: [
       { field: { name: 'compare_fuel', label: en['f.compare_fuel'], key: 'f.compare_fuel', selector: { select: { mode: 'dropdown', options: [
         { value: 'gas', label: en['f.compare_fuel.gas'], key: 'f.compare_fuel.gas' }, { value: 'oil', label: en['f.compare_fuel.oil'], key: 'f.compare_fuel.oil' },
+        { value: 'pellet', label: en['f.compare_fuel.pellet'], key: 'f.compare_fuel.pellet' },
       ] } } }, path: ['efficiency', 'compare', 'fuel'] },
       num('compare_price', 'f.compare_price', ['efficiency', 'compare', 'price'], 0, 100000, 0.0001),
       num('compare_efficiency', 'f.compare_efficiency', ['efficiency', 'compare', 'efficiency'], 0.3, 1.1, 0.01),
@@ -154,6 +167,9 @@ export const TAB_FIELDS: Record<'heat_pump' | 'tanks' | 'circuits' | 'efficiency
           path: ['efficiency', 'periods', period, 'electricity'] },
         { field: { name: 'cost', label: en['f.cost'], key: 'f.cost', selector: { entity: { domain: ['sensor'] } } },
           path: ['efficiency', 'periods', period, 'cost'] },
+        // Shown only on boiler and hybrid plants (the editor filters it out otherwise).
+        { field: { name: 'fuel', label: en['f.fuel'], key: 'f.fuel', selector: { entity: { domain: ['sensor'] } } },
+          path: ['efficiency', 'periods', period, 'fuel'] },
       ],
     })),
   ],

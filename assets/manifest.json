@@ -1,9 +1,25 @@
 {
+  "boiler_floor": {
+    "nodes": [
+      "boiler_floor",
+      "display",
+      "led_status",
+      "sight_window",
+      "flue_top",
+      "hopper",
+      "feed_tube",
+      "hopper_level",
+      "port_flow_out",
+      "port_return_in"
+    ],
+    "portAxis": "+Y"
+  },
   "boiler_wall": {
     "nodes": [
       "boiler_wall",
       "display",
       "led_status",
+      "flue",
       "port_flow_out",
       "port_return_in"
     ],

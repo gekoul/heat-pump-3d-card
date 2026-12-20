@@ -9,7 +9,8 @@ import math
 
 from kit import shapes
 
-REQUIRED_NODES = ["boiler_wall", "display", "led_status", "port_flow_out", "port_return_in"]
+# `flue` is a group (turret, pipe, clamp) the runtime hides on an electric boiler.
+REQUIRED_NODES = ["boiler_wall", "display", "led_status", "flue", "port_flow_out", "port_return_in"]
 
 W, D, H = 0.40, 0.30, 0.70
 FRONT = -D / 2
@@ -60,10 +61,11 @@ def build():
                        mat="dark", bevel=0.002, parent=root)
 
     # concentric flue: white turret on the top, up and back into the wall, with a steel clamp
-    shapes.cylinder("flue_turret", 0.07, 0.04, (0, 0.02, H + 0.02), mat="flue_white", bevel=0.006, verts=40, parent=root)
-    shapes.tube("flue", [(0, 0.02, H + 0.03), (0, 0.02, H + 0.17), (0, D / 2 + 0.04, H + 0.17)], 0.05,
-                mat="flue_white", parent=root, resolution=24, corner=0.06)
-    shapes.cylinder("flue_clamp", 0.054, 0.02, (0, 0.02, H + 0.08), mat="steel", bevel=0.003, verts=40, parent=root)
+    flue = shapes.group("flue", root)
+    shapes.cylinder("flue_turret", 0.07, 0.04, (0, 0.02, H + 0.02), mat="flue_white", bevel=0.006, verts=40, parent=flue)
+    shapes.tube("flue_pipe", [(0, 0.02, H + 0.03), (0, 0.02, H + 0.17), (0, D / 2 + 0.04, H + 0.17)], 0.05,
+                mat="flue_white", parent=flue, resolution=24, corner=0.06)
+    shapes.cylinder("flue_clamp", 0.054, 0.02, (0, 0.02, H + 0.08), mat="steel", bevel=0.003, verts=40, parent=flue)
 
     # bottom connections: brass unions and stubs; the water ones carry the ports
     for name, x, r in (("return_in", -0.12, 0.014), ("flow_out", 0.12, 0.014)):

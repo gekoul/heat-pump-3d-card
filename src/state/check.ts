@@ -1,10 +1,10 @@
 import { hasSinglePrimaryRoute, type HeatPumpCardConfig, type RoleName } from '../config';
 import { t, type Lang } from '../i18n';
 import type { HomeAssistant } from '../types';
-import { parseStrict, readNumber, readOnOff, type NumberKind } from './read';
+import { parseStrict, readNumber, readOnOff, readTankLevel, type NumberKind } from './read';
 
 /** How the card reads each sensor role. */
-export type RoleKind = NumberKind | 'onoff' | 'text';
+export type RoleKind = NumberKind | 'onoff' | 'text' | 'tank_level';
 
 export const ROLE_KIND: Record<RoleName, RoleKind> = {
   outdoor_temp: 'temp_c', flow_temp: 'temp_c', flow_target: 'temp_c', return_temp: 'temp_c',
@@ -14,6 +14,7 @@ export const ROLE_KIND: Record<RoleName, RoleKind> = {
   cop: 'unitless', boiler_fuel_energy: 'energy_kwh', primary_flow_rate: 'flow_lpm', duty: 'text',
   diverter: 'onoff', primary_pump: 'onoff', compressor_running: 'onoff', defrost: 'onoff', auxiliary_heat: 'onoff',
   secondary_pump_running: 'onoff', boiler_running: 'onoff', boiler_pump: 'onoff',
+  boiler_modulation: 'percent', boiler_flue_temp: 'temp_c', boiler_status: 'text', pellet_level: 'percent', oil_tank_level: 'tank_level',
 };
 
 const HEAT_PUMP_ROLES: RoleName[] = [
@@ -26,7 +27,15 @@ const BOILER_ROLES: RoleName[] = ['boiler_running', 'boiler_pump', 'boiler_suppl
 export function relevantRoles(cfg: HeatPumpCardConfig): RoleName[] {
   const roles: RoleName[] = ['outdoor_temp'];
   if (cfg.source !== 'boiler') roles.push(...HEAT_PUMP_ROLES);
-  if (cfg.source === 'boiler' || cfg.source === 'hybrid') roles.push(...BOILER_ROLES);
+  if (cfg.source === 'boiler' || cfg.source === 'hybrid') {
+    roles.push(...BOILER_ROLES);
+    // Fuel-specific readings: an electric boiler has no burner or flue; each level belongs to its own fuel.
+    const fuel = cfg.boiler?.fuel ?? 'gas';
+    if (fuel !== 'electric') roles.push('boiler_modulation', 'boiler_flue_temp');
+    roles.push('boiler_status');
+    if (fuel === 'pellet') roles.push('pellet_level');
+    if (fuel === 'oil') roles.push('oil_tank_level');
+  }
   if (cfg.dhw.enabled) {
     roles.push('dhw_top', 'dhw_bottom');
     if (!hasSinglePrimaryRoute(cfg)) roles.push('diverter');
@@ -52,6 +61,7 @@ function checkRole(hass: HomeAssistant, role: RoleName, entity: string | undefin
   const kind = ROLE_KIND[role];
   const ok = kind === 'text' ? true
     : kind === 'onoff' ? readOnOff(hass, entity) !== null
+    : kind === 'tank_level' ? readTankLevel(hass, entity) !== null
     : readNumber(hass, entity, kind) !== null;
   if (ok) return { role, entity, status: 'ok', detail: t(lang, 'check.ok') };
   const unit = (e.attributes.unit_of_measurement ?? '').trim();

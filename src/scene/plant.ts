@@ -26,8 +26,14 @@ export interface PlantParts {
   monobloc: boolean;
   /** The plant has a heat pump (every source but 'boiler'). */
   heatPump: boolean;
-  /** The plant has a wall-hung boiler (hydraulically separated with source 'boiler' or 'hybrid'). */
+  /** The plant has a boiler (hydraulically separated with source 'boiler' or 'hybrid'). */
   boiler: boolean;
+  /** The boiler's model: wall-hung for gas and electric (and no fuel set), floor-standing for oil and pellet. */
+  boilerModel: 'boiler_wall' | 'boiler_floor' | null;
+  /** A pellet boiler: the hopper and its feed beside the floor boiler. */
+  hopper: boolean;
+  /** The boiler has a flue (every fuel but electric). */
+  flue: boolean;
   /** GLB names to load (zone models excluded). */
   models: string[];
   buffer: boolean; cylinder: boolean; diverter: boolean; volumiser: boolean;
@@ -43,7 +49,7 @@ export interface PlantParts {
 }
 
 type PlantCfg = Pick<HeatPumpCardConfig, 'template' | 'unit' | 'dhw' | 'inline_volumiser' | 'zones'>
-  & Partial<Pick<HeatPumpCardConfig, 'separator' | 'source'>>;
+  & Partial<Pick<HeatPumpCardConfig, 'separator' | 'source' | 'boiler'>>;
 
 export function plantParts(cfg: PlantCfg): PlantParts {
   const direct = cfg.template === 'direct';
@@ -58,6 +64,10 @@ export function plantParts(cfg: PlantCfg): PlantParts {
   const heatPump = source !== 'boiler';
   const boiler = source !== 'heat_pump';
   const monobloc = heatPump && cfg.unit.kind === 'monobloc';
+  const fuel = cfg.boiler?.fuel ?? 'gas';
+  const boilerModel = !boiler ? null : fuel === 'oil' || fuel === 'pellet' ? 'boiler_floor' : 'boiler_wall';
+  const hopper = boiler && fuel === 'pellet';
+  const flue = boiler && fuel !== 'electric';
   const cylinder = !heatingOnly && ((!direct && !separator) || cfg.dhw.enabled);
   const diverter = cylinder;
   const buffer = !direct && !header;
@@ -66,7 +76,7 @@ export function plantParts(cfg: PlantCfg): PlantParts {
 
   const models = [
     ...(!heatPump ? [] : monobloc ? ['outdoor_monobloc', 'wall_controller'] : ['outdoor_split', 'hydro_split']),
-    ...(boiler ? ['boiler_wall'] : []),
+    ...(boilerModel ? [boilerModel] : []),
     ...(cylinder ? ['dhw_cylinder'] : []),
     ...(buffer ? ['buffer_tank'] : []),
     ...(header ? ['low_loss_header'] : []),
@@ -112,12 +122,20 @@ export function plantParts(cfg: PlantCfg): PlantParts {
     const a = assignPorts(cfg.zones);
     ports = cfg.zones.map((z, i) => ({ manifold: z.circuit, port: a.port[i] }));
   }
-  return { direct, monobloc, heatPump, boiler, models, buffer, cylinder, diverter, volumiser, separator, header, primaryPipes, mains, ports };
+  return { direct, monobloc, heatPump, boiler, boilerModel, hopper, flue, models, buffer, cylinder, diverter, volumiser, separator, header,
+    primaryPipes, mains, ports };
+}
+
+/** Boiler nodes the runtime hides: the hopper and its feed unless the boiler burns pellets, the flue on an electric one. */
+export function hiddenBoilerNodes(p: Pick<PlantParts, 'boiler' | 'boilerModel' | 'hopper' | 'flue'>): string[] {
+  if (!p.boiler) return [];
+  return [...(p.boilerModel !== 'boiler_floor' || p.hopper ? [] : ['hopper', 'feed_tube', 'hopper_level']), ...(p.flue ? [] : ['flue'])];
 }
 
 /** Which primary pipes carry water or refrigerant now; every key of `p.primaryPipes` is present. */
 export function primaryFlowOn(p: PlantParts,
-  s: Pick<PlantState, 'compressor' | 'primaryFlow' | 'diverter'> & Partial<Pick<PlantState, 'boiler'>>): Record<string, boolean> {
+  s: Pick<PlantState, 'compressor' | 'primaryFlow' | 'diverter'>
+    & { boiler?: Pick<NonNullable<PlantState['boiler']>, 'running' | 'pump'> }): Record<string, boolean> {
   const primary = s.primaryFlow === true;
   // The boiler's water moves with its circulator; without a circulator signal, with its running signal.
   const boilerOn = p.boiler && (s.boiler?.pump ?? s.boiler?.running) === true;

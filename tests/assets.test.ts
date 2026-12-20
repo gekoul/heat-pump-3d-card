@@ -5,6 +5,8 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 
+import { FLOOR_BOILER } from '../src/scene/layout-t1';
+
 const ASSETS = join(__dirname, '..', 'assets');
 const BUDGET_BYTES = 5 * 1024 * 1024;
 
@@ -63,7 +65,37 @@ describe('low-loss header model', () => {
 describe('wall-hung boiler model', () => {
   it('has_a_display_status_led_and_bottom_water_ports', () => {
     const m = JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
-    expect(m.boiler_wall.nodes).toEqual(['boiler_wall', 'display', 'led_status', 'port_flow_out', 'port_return_in']);
+    expect(m.boiler_wall.nodes).toEqual(['boiler_wall', 'display', 'led_status', 'flue', 'port_flow_out', 'port_return_in']);
     expect(m.boiler_wall.stretch).toBeUndefined();
+  });
+});
+
+describe('boiler models', () => {
+  const manifest = () => JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
+
+  it('floor_boiler_ports_sit_where_the_layout_expects', async () => {
+    await MeshoptDecoder.ready;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+    const doc = await io.read(join(ASSETS, 'boiler_floor.glb'));
+    const node = (n: string) => doc.getRoot().listNodes().find((x) => x.getName() === n)!;
+    const close = (a: number[], b: number[]) => a.forEach((c, i) => expect(c).toBeCloseTo(b[i], 3));
+    close(node('port_flow_out').getWorldTranslation(), FLOOR_BOILER.flowPort);
+    close(node('port_return_in').getWorldTranslation(), FLOOR_BOILER.returnPort);
+    close(node('hopper_level').getWorldTranslation().slice(1, 2), [0.18]);
+  });
+
+  it('floor_boiler_model_nodes', () => {
+    expect(manifest().boiler_floor.nodes).toEqual(['boiler_floor', 'display', 'led_status', 'sight_window', 'flue_top', 'hopper',
+      'feed_tube', 'hopper_level', 'port_flow_out', 'port_return_in']);
+    expect(manifest().boiler_floor.portAxis).toBe('+Y');
+    expect(manifest().boiler_floor.stretch).toBeUndefined();
+  });
+
+  it('wall_boiler_has_a_flue_node', () => {
+    expect(manifest().boiler_wall.nodes).toEqual(['boiler_wall', 'display', 'led_status', 'flue', 'port_flow_out', 'port_return_in']);
+  });
+
+  it('floor_boiler_size_is_reasonable', () => {
+    expect(statSync(join(ASSETS, 'boiler_floor.glb')).size).toBeLessThan(400_000);
   });
 });

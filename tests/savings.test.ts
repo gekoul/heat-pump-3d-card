@@ -120,3 +120,11 @@ describe('savings vs a boiler', () => {
     ed.remove();
   });
 });
+
+describe('pellet savings', () => {
+  it('pellet_savings_use_4_8_kwh_per_kg', () => {
+    const s = savingsFor({ heatKwh: 48, cost: { value: 2, currency: 'EUR', estimated: false } }, { fuel: 'pellet', price: 0.35, efficiency: 0.85 })!;
+    expect(s.value).toBeCloseTo(48 / 0.85 * (0.35 / 4.8) - 2, 6);
+    expect(s.fuel).toBe('pellet');
+  });
+});

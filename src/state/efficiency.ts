@@ -19,13 +19,16 @@ const ENERGY_UNITS: ReadonlySet<string> = new Set(['KWH', 'MWH', 'GWH']);
 
 /** Heating oil: about 10 kWh per litre (the editor says so beside the price). */
 export const OIL_KWH_PER_LITRE = 10;
+/** Wood pellets: about 4.8 kWh per kg. */
+export const PELLET_KWH_PER_KG = 4.8;
 export interface Savings { value: number; currency: string; estimated: boolean; fuel: Fuel }
 
 /** heat ÷ boiler efficiency × fuel price − the heat pump's cost; null without a price, a heat figure or a known cost. */
 export function savingsFor(reading: Pick<PeriodCop, 'heatKwh' | 'cost'>, compare: HeatPumpCardConfig['efficiency']['compare']): Savings | null {
   const cost = reading.cost;
   if (!compare || reading.heatKwh === null || reading.heatKwh < 0 || !cost || cost.value === null || !Number.isFinite(cost.value)) return null;
-  const perKwh = compare.fuel === 'oil' ? compare.price / OIL_KWH_PER_LITRE : compare.price;
+  const perKwh = compare.fuel === 'oil' ? compare.price / OIL_KWH_PER_LITRE
+    : compare.fuel === 'pellet' ? compare.price / PELLET_KWH_PER_KG : compare.price;
   const value = reading.heatKwh / compare.efficiency * perKwh - cost.value;
   // Period heat always comes from a meter, so the cost is the only input that can be an estimate.
   return Number.isFinite(value) ? { value, currency: cost.currency, estimated: cost.estimated, fuel: compare.fuel } : null;

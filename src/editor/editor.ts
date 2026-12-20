@@ -3,18 +3,18 @@ import type { HomeAssistant } from '../types';
 import { EDITOR_TAG } from '../identity';
 import { helpKey } from './entity-help';
 import {
-  CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS,
+  BOILER_FUELS, CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS,
   TEMPLATES, validateConfig, ZONE_TYPES, type Circuit, type ZoneType,
 } from '../config';
 import { resolveLanguage, t, type Lang, type TKey } from '../i18n';
-import { checkSetup, type CheckRow } from '../state/check';
+import { checkSetup, relevantRoles, type CheckRow } from '../state/check';
 import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
 import { WIZARD_TAG } from '../identity';
 import './wizard';
 
 const wizardTag = unsafeStatic(WIZARD_TAG);
 import {
-  addStat, addZone, ALERT_FIELDS, BOILER_FIELDS, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
+  addStat, addZone, ALERT_FIELDS, BOILER_FIELDS, boilerCostFields, getPath, moveZone, removeStat, removeZone, setPath, setZoneField, setZoneType, TAB_FIELDS, TABS,
   zoneEntityDomains, zonesOf, zonesOnCircuit, type FormField, type Path, type TabField, type TabId, type TabSection,
 } from './schema';
 
@@ -50,8 +50,10 @@ function effectiveDefault(c: Raw, path: Path): unknown {
 export class HeatPump3dCardEditor extends LitElement {
   static properties = {
     hass: { attribute: false }, _config: { state: true }, _tab: { state: true }, _open: { state: true },
-    _wizardOpen: { state: true }, _wizardSkipped: { state: true },
+    _wizardOpen: { state: true }, _wizardSkipped: { state: true }, _switched: { state: true },
   };
+  /** The card was just switched from Buffered to Separated because a boiler source was picked (shows a note). */
+  private _switched = false;
   /** Quick setup opened by the user ("Run quick setup"). */
   private _wizardOpen = false;
   /** The user skipped the first-run quick setup in this editor session. */
@@ -391,15 +393,49 @@ export class HeatPump3dCardEditor extends LitElement {
       <button class="add" ?disabled=${stats.length >= MAX_STATISTICS} @click=${() => this._commit(addStat(this._config))}>${this._t('ed.addStat')}</button>`;
   }
 
+  /** Boiler and hybrid plants use Separated + four-port buffer: picking one in Buffered switches the layout. */
+  private _pickSource(value: string) {
+    if (this._config.template === 'buffered' && value !== 'heat_pump') {
+      this._switched = true;
+      // Buffered always has a cylinder; Separated keeps one only when dhw.enabled says so
+      const dhw = { ...(this._config.dhw as object | undefined), enabled: true };
+      this._commit({ ...this._config, template: 'separated', separator: 'buffer', source: value, dhw });
+      return;
+    }
+    this.updateConfig(['source'], value);
+  }
+
+  /** Fuel-specific reading pickers the chosen fuel can't have (e.g. the hopper on an oil boiler) are left out. */
+  private _boilerFields(): TabSection[] {
+    let relevant: Set<string>;
+    try {
+      relevant = new Set(relevantRoles(validateConfig(this._config)));
+    } catch {
+      return BOILER_FIELDS;
+    }
+    return BOILER_FIELDS.map((s) => ({ ...s, fields: s.fields.filter((f) => f.path[0] !== 'entities' || relevant.has(String(f.path[1]))) }));
+  }
+
+  /** The period fuel-use pickers only on boiler and hybrid plants. */
+  private _efficiencyFields(): TabSection[] {
+    const boiler = this._config.template === 'separated' && (this._config.source === 'boiler' || this._config.source === 'hybrid');
+    return boiler ? TAB_FIELDS.efficiency
+      : TAB_FIELDS.efficiency.map((s) => ({ ...s, fields: s.fields.filter((f) => !(f.path[1] === 'periods' && f.path[3] === 'fuel')) }));
+  }
+
   private _sourceFields() {
-    const source = this._config.source ?? 'heat_pump';
+    const source = this._config.template === 'separated' ? this._config.source ?? 'heat_pump' : 'heat_pump';
+    const fuel = BOILER_FUELS.includes(this._config.boiler?.fuel) ? this._config.boiler.fuel : 'gas';
     return html`<div class="field">${this._t('ed.source')}
-      ${this._segment(HEAT_SOURCES, this._labels(HEAT_SOURCES, 'ed.source.'), source,
-        (value) => this.updateConfig(['source'], value))}
+      ${this._segment(HEAT_SOURCES, this._labels(HEAT_SOURCES, 'ed.source.'), source, (value) => this._pickSource(value))}
+      ${this._switched && this._config.template === 'separated' ? html`<p class="hint switched">${this._t('ed.source.switched')}</p>` : nothing}
       ${source === 'boiler' ? html`<p class="hint">${this._t('ed.source.boilerHint')}</p>` : nothing}
       ${source === 'hybrid' ? html`<p class="hint">${this._t('ed.source.hybridHint')}</p>` : nothing}
     </div>
-    ${source === 'heat_pump' ? nothing : this._sections(BOILER_FIELDS)}`;
+    ${source === 'heat_pump' ? nothing : html`<div class="field">${this._t('ed.fuel')}
+      ${this._segment(BOILER_FUELS, this._labels(BOILER_FUELS, 'ed.fuel.'), fuel, (value) => this.updateConfig(['boiler', 'fuel'], value))}</div>
+      ${this._sections(boilerCostFields(fuel))}
+      ${this._sections(this._boilerFields())}`}`;
   }
 
   private _schematicEquipment() {
@@ -487,13 +523,13 @@ export class HeatPump3dCardEditor extends LitElement {
       ${this._tabBar()}
       <div id="panel" role="tabpanel" aria-labelledby="tab-${t}">
         ${t === 'check' ? this._checkTab() : t === 'zones' ? this._zonesTab() : t === 'stats' ? this._statsTab()
-          : t === 'efficiency' ? html`<p class="hint">${this._t('ed.efficiencyHint')}</p>${this._sections(TAB_FIELDS.efficiency)}`
+          : t === 'efficiency' ? html`<p class="hint">${this._t('ed.efficiencyHint')}</p>${this._sections(this._efficiencyFields())}`
           : (this._config.template === 'direct' || isSchematicTemplate(this._config.template)) && t === 'tanks' ? this._schematicEquipment()
           : this._config.template === 'heating_only' && t === 'tanks'
             ? this._sections(TAB_FIELDS.tanks.filter((s) => s.title !== 'Hot water cylinder'))
           : this._config.template === 'direct' && t === 'circuits'
             ? html`<p class="hint">${this._t('ed.directCircuitsHint')}</p>`
-            : html`${t === 'heat_pump' && this._config.template === 'separated' ? this._sourceFields() : nothing}
+            : html`${t === 'heat_pump' && (this._config.template === 'separated' || this._config.template === 'buffered') ? this._sourceFields() : nothing}
               ${this._sections(TAB_FIELDS[t])}`}
       </div>`;
     if (this._showWizard) return this._wizard();

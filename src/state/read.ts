@@ -1,6 +1,6 @@
 import type { HomeAssistant } from '../types';
 
-export type NumberKind = 'power_w' | 'temp_c' | 'unitless' | 'energy_kwh' | 'flow_lpm';
+export type NumberKind = 'power_w' | 'temp_c' | 'unitless' | 'energy_kwh' | 'flow_lpm' | 'percent';
 
 /** Strict numeric parse: rejects '', 'unavailable', 'unknown', '23,5', '12abc'. */
 export function parseStrict(s: string): number | null {
@@ -30,6 +30,7 @@ export function readNumber(hass: HomeAssistant, entityId: string | undefined, ki
     return unit === 'L/min' || unit === 'l/min' || unit === 'l/m' ? n : null;
   }
   if (kind === 'unitless') return unit === '' ? n : null;
+  if (kind === 'percent') return unit === '' || unit === '%' ? n : null;
   if (kind === 'power_w') {
     if (unit === 'kW') return n * 1000;
     if (unit === 'MW') return n * 1_000_000;
@@ -62,6 +63,18 @@ export function readStat(hass: HomeAssistant, entityId: string): { value: number
   const s = e.state.trim();
   const text = value === null && s !== '' && s !== 'unavailable' && s !== 'unknown' ? s : null;
   return { value, unit, text, name: (e.attributes.friendly_name as string | undefined) ?? null };
+}
+
+/** A tank level in percent or litres, as reported (never converted between them); null for any other unit. */
+export function readTankLevel(hass: HomeAssistant, entityId: string | undefined): { value: number; unit: '%' | 'L' } | null {
+  if (!entityId) return null;
+  const e = hass.states[entityId];
+  if (!e) return null;
+  const n = parseStrict(e.state);
+  if (n === null) return null;
+  const unit = (e.attributes.unit_of_measurement ?? '').trim();
+  if (unit === '%') return { value: n, unit: '%' };
+  return unit === 'L' || unit === 'l' ? { value: n, unit: 'L' } : null;
 }
 
 /** Raw state string, or null when unavailable/unknown/missing. */

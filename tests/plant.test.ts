@@ -1,6 +1,6 @@
-import { plantParts, primaryFlowOn } from '../src/scene/plant';
+import { hiddenBoilerNodes, plantParts, primaryFlowOn } from '../src/scene/plant';
 import { circuitFlowOn } from '../src/scene/circuits';
-import { PLACE, ROOM, TILE, tileLayout } from '../src/scene/layout-t1';
+import { FLOOR_BOILER, PLACE, ROOM, STATS_FLOOR, TILE, tileLayout } from '../src/scene/layout-t1';
 import { SEPARATORS, type Circuit, type Separator } from '../src/config';
 
 type Cfg = Parameters<typeof plantParts>[0];
@@ -375,5 +375,99 @@ describe('boiler placement', () => {
     // its pipes drop past the heat pump's flow run (y 0.97) and the boiler stays below the wall top
     expect(y - 0.1).toBeGreaterThan(1.1);
     expect(y + 0.7 + 0.25).toBeLessThan(ROOM.wallH);
+  });
+});
+
+describe('boiler model by fuel', () => {
+  const parts = (fuel?: string, source: 'boiler' | 'hybrid' = 'boiler') =>
+    plantParts(cfg({ template: 'separated', source, ...(fuel ? { boiler: { fuel } } : {}) } as Partial<Cfg>));
+
+  it('oil_and_pellet_use_the_floor_boiler', () => {
+    for (const fuel of ['oil', 'pellet'])
+      for (const source of ['boiler', 'hybrid'] as const) {
+        const p = parts(fuel, source);
+        expect(p.boilerModel, `${fuel}/${source}`).toBe('boiler_floor');
+        expect(p.models).toContain('boiler_floor');
+        expect(p.models).not.toContain('boiler_wall');
+      }
+  });
+  it('gas_electric_and_unset_use_the_wall_boiler', () => {
+    for (const fuel of ['gas', 'electric', undefined]) {
+      const p = parts(fuel);
+      expect(p.boilerModel, String(fuel)).toBe('boiler_wall');
+      expect(p.models).toContain('boiler_wall');
+      expect(p.models).not.toContain('boiler_floor');
+    }
+  });
+  it('heat_pump_source_has_no_boiler_model', () => {
+    const p = plantParts(cfg({ template: 'separated', boiler: { fuel: 'pellet' } } as Partial<Cfg>));
+    expect(p.boilerModel).toBeNull();
+    expect(p.hopper).toBe(false);
+    expect(p.flue).toBe(false);
+  });
+  it('hopper_only_for_pellet', () => {
+    expect(parts('pellet').hopper).toBe(true);
+    for (const fuel of ['oil', 'gas', 'electric', undefined]) expect(parts(fuel).hopper, String(fuel)).toBe(false);
+  });
+  it('electric_has_no_flue', () => {
+    expect(parts('electric').flue).toBe(false);
+    for (const fuel of ['gas', 'oil', 'pellet', undefined]) expect(parts(fuel).flue, String(fuel)).toBe(true);
+  });
+  it('hidden_nodes_follow_the_fuel', () => {
+    expect(hiddenBoilerNodes(parts('oil'))).toEqual(['hopper', 'feed_tube', 'hopper_level']);
+    expect(hiddenBoilerNodes(parts('pellet'))).toEqual([]);
+    expect(hiddenBoilerNodes(parts('electric'))).toEqual(['flue']);
+    expect(hiddenBoilerNodes(parts('gas'))).toEqual([]);
+  });
+});
+
+describe('floor boiler placement', () => {
+  type Box = { name: string; x0: number; x1: number; z0: number; z1: number };
+  const box = (name: string, cx: number, cz: number, w: number, d: number): Box =>
+    ({ name, x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2 });
+  const overlap = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1;
+  const F = FLOOR_BOILER;
+  const footprints = (pos: number[]) => [
+    // the cabinet with its right-hand return stub
+    { ...box('boiler', pos[0], pos[2], F.w, F.d), x1: pos[0] + F.returnPort[0] },
+    box('hopper', pos[0] + F.hopper.dx, pos[2] + F.hopper.dz, F.hopper.w, F.hopper.d),
+  ];
+  const cylR = 0.31;
+  const neighbours: Box[] = [
+    box('cylinder', PLACE.dhw.pos[0], PLACE.dhw.pos[2], 2 * cylR, 2 * cylR),
+    box('buffer', PLACE.buffer.pos[0], PLACE.buffer.pos[2], 0.8, 0.8),
+    // the expansion vessel's drop: down from the vessel, forward to the tee on the return run
+    { name: 'vessel drop', x0: PLACE.expansion.pos[0] - 0.03, x1: PLACE.expansion.pos[0] + 0.03, z0: PLACE.expansion.pos[2] - 0.03, z1: PLACE.expansionTee[2] + 0.03 },
+  ];
+
+  it('floor_boiler_and_hopper_clear_their_neighbours', () => {
+    for (const spot of [PLACE.boilerFloor, PLACE.boilerFloorHybrid]) {
+      for (const f of footprints(spot.pos)) {
+        for (const n of neighbours) expect(overlap(f, n), `${f.name} at ${spot.pos} overlaps the ${n.name}`).toBe(false);
+        // inside the room, clear of the monobloc run along the low wall (x0 + 0.1) and of the stats floor
+        expect(f.x0).toBeGreaterThan(ROOM.x0 + 0.15);
+        expect(f.z0).toBeGreaterThan(ROOM.z0);
+        expect(f.z1).toBeLessThan(STATS_FLOOR.z0);
+      }
+      const [b, h] = footprints(spot.pos);
+      expect(overlap(b, h)).toBe(false);
+    }
+  });
+  it('boiler_source_floor_boiler_takes_the_hydro_units_runs', () => {
+    const [x, y, zz] = PLACE.boilerFloor.pos;
+    expect(x).toBe(PLACE.hydro.pos[0]);
+    expect(y).toBe(0);
+    // the flow leaves the top into the hydro unit's flow run (y 0.97, z -2.43) …
+    expect(zz + F.flowPort[2]).toBeCloseTo(-2.43);
+    expect(F.flowPort[1] + 0.08).toBeCloseTo(0.97);
+    // … and the return comes straight along the return run from the return junction into its right side
+    expect(F.returnPort[1]).toBeCloseTo(PLACE.returnJunction[1]);
+    expect(zz + F.returnPort[2]).toBeCloseTo(PLACE.returnJunction[2]);
+  });
+  it('hybrid_floor_boiler_stands_in_front_of_the_back_runs', () => {
+    const [, y, zz] = PLACE.boilerFloorHybrid.pos;
+    expect(y).toBe(0);
+    // its back is in front of the heat pump's return run along the wall (z -2.3, Ø ~0.04)
+    expect(zz - F.d / 2).toBeGreaterThan(PLACE.returnJunction[2] + 0.05);
   });
 });

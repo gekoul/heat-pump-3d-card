@@ -63,7 +63,30 @@ export const PLACE = {
   // Parallel hybrid: the heat pump's heating branch and the boiler's flow meet here, on the heat pump's flow run along
   // the back wall (y 0.97, z -2.43), at the buffer's source-inlet lead; the shared supply goes on into the separator.
   hybridJunction: [0.45, 0.97, -2.43] as V3,
+  // Floor-standing boiler (boiler_floor, oil and pellet; see FLOOR_BOILER). Boiler source: in front of the hydro unit's
+  // wall spot, its flow leaving the top into the hydro unit's flow run (y 0.97, z -2.43) and its return coming straight
+  // along the return run (y 0.2, z -2.3) into its right side; the hopper stands on its -X side, clear of the low wall.
+  boilerFloor: { pos: [-2.6, 0, -2.19] as V3, rotY: 0 },
+  // Parallel hybrid: on the floor between the hydro unit and the cylinder, in front of the heat pump's runs along the
+  // wall (its pipes climb over / drop under them on their way back to the wall, see FLOOR_BOILER_VIA).
+  boilerFloorHybrid: { pos: [-1.6, 0, -1.9] as V3, rotY: 0 },
 };
+
+/**
+ * Floor-standing boiler (boiler_floor.py): cabinet size, port and hopper offsets from its origin (bottom-centre,
+ * depth-centred), in scene axes (+Y up, -Z towards the wall). The flow port is on the top near the back, pointing up;
+ * the return on the right side, low, pointing +X. tests/assets.test.ts checks these against the GLB.
+ */
+export const FLOOR_BOILER = {
+  w: 0.55, d: 0.60, h: 0.85,
+  flowPort: [0.20, 0.89, -0.24] as V3,
+  returnPort: [0.325, 0.20, -0.11] as V3,
+  hopper: { dx: -0.575, dz: 0.045, w: 0.40, d: 0.45 },
+};
+
+/** Hybrid floor boiler: heights its runs pass the heat pump's runs at on their way back to the wall (flow over the
+ * flow run at y 0.97, return under the return run at y 0.2). */
+export const FLOOR_BOILER_VIA = { flow: 1.22, ret: 0.08 };
 
 /** Room tile (floor patch + wall stub) dimensions, metres. zone_tile.py (Blender) mirrors these numbers. */
 export const TILE = { w: 1.1, d: 1.0, stubH: 0.6, stubT: 0.05 };

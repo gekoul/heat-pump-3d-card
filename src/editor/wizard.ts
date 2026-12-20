@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
-import { HEAT_SOURCES, TEMPLATES, validateConfig, ZONE_TYPES, MAX_ZONES, type HeatSource, type RoleName,
+import { BOILER_FUELS, HEAT_SOURCES, TEMPLATES, validateConfig, ZONE_TYPES, MAX_ZONES, type BoilerFuel, type HeatSource, type RoleName,
   type TemplateId, type ZoneType } from '../config';
 import { t, type Lang, type TKey } from '../i18n';
 import { WIZARD_TAG } from '../identity';
@@ -21,7 +21,7 @@ export class SetupWizard extends LitElement {
   static properties = {
     hass: { attribute: false }, config: { attribute: false }, lang: {},
     _step: { state: true }, _device: { state: true }, _presetId: { state: true }, _template: { state: true },
-    _source: { state: true }, _dhw: { state: true }, _zones: { state: true }, _replace: { state: true }, _edits: { state: true },
+    _source: { state: true }, _fuel: { state: true }, _switched: { state: true }, _dhw: { state: true }, _zones: { state: true }, _replace: { state: true }, _edits: { state: true },
   };
   hass?: HomeAssistant;
   config: Raw = {};
@@ -32,6 +32,9 @@ export class SetupWizard extends LitElement {
   private _presetId = '';
   private _template: TemplateId = 'buffered';
   private _source: HeatSource = 'heat_pump';
+  private _fuel: BoilerFuel = 'gas';
+  /** Boiler or hybrid was picked on the Buffered layout, so the layout switched to Separated (shows a note). */
+  private _switched = false;
   private _dhw = true;
   private _zones: ZoneType[] = [];
   private _replace = false;
@@ -74,6 +77,7 @@ export class SetupWizard extends LitElement {
     const c = this.config;
     this._template = TEMPLATES.includes(c.template) ? c.template : 'buffered';
     this._source = HEAT_SOURCES.includes(c.source) ? c.source : 'heat_pump';
+    this._fuel = BOILER_FUELS.includes(c.boiler?.fuel) ? c.boiler.fuel : 'gas';
     this._dhw = c.dhw?.enabled ?? this._template === 'buffered';
     this._zones = zonesOf(c).map((z) => (ZONE_TYPES.includes(z.type) ? z.type : 'underfloor'));
   }
@@ -98,7 +102,21 @@ export class SetupWizard extends LitElement {
   /** The config the wizard would write before sensors: decides which roles matter. */
   private _draft(): Raw {
     return applySetup(this.config, { proposals: [], template: this._template, source: this._template === 'separated' ? this._source : undefined,
-      dhwEnabled: this._dhw, zones: this._zones.map((type) => ({ type })), replace: false });
+      fuel: this._boilerFuel(), dhwEnabled: this._dhw, zones: this._zones.map((type) => ({ type })), replace: false });
+  }
+
+  /** The fuel to write: only when the plant has a boiler. */
+  private _boilerFuel(): BoilerFuel | undefined {
+    return this._template === 'separated' && this._source !== 'heat_pump' ? this._fuel : undefined;
+  }
+
+  /** Boiler and hybrid plants use Separated + four-port buffer: picking one on Buffered switches the layout. */
+  private _pickSource(s: HeatSource) {
+    this._source = s;
+    if (this._template === 'buffered' && s !== 'heat_pump') {
+      this._template = 'separated';
+      this._switched = true;
+    }
   }
 
   private _review(): { rows: Row[]; rules?: { diverter: { entity: string; dhw_when: string[] } } } {
@@ -133,7 +151,7 @@ export class SetupWizard extends LitElement {
     }
     c = applySetup(c, {
       proposals: [], rules, dhwWhen: preset?.dhw_when, presetId: preset?.id, template: this._template,
-      source: this._template === 'separated' ? this._source : undefined, dhwEnabled: this._dhw,
+      source: this._template === 'separated' ? this._source : undefined, fuel: this._boilerFuel(), dhwEnabled: this._dhw,
       zones: this._zones.map((type) => ({ type })), unitKind: preset?.unit, replace: this._replace,
     });
     this.dispatchEvent(new CustomEvent('setup-apply', { detail: { config: c } }));
@@ -174,9 +192,13 @@ export class SetupWizard extends LitElement {
         aria-pressed=${tpl === this._template ? 'true' : 'false'}
         @click=${() => { this._template = tpl; if (tpl === 'buffered') this._dhw = true; }}>
         ${layoutPicture(tpl)}<span>${this._t(`wiz.layout.${tpl}`)}</span></button>`)}</div>
-      ${this._template === 'separated' ? html`<div class="hint">${this._t('wiz.source')}</div><div class="sources">
-        ${HEAT_SOURCES.map((s) => html`<button type="button" aria-pressed=${s === this._source ? 'true' : 'false'}
-          @click=${() => { this._source = s; }}>${this._t(`ed.source.${s}`)}</button>`)}</div>` : nothing}
+      ${this._template === 'separated' || this._template === 'buffered' ? html`<div class="hint">${this._t('wiz.source')}</div><div class="sources">
+        ${HEAT_SOURCES.map((s) => html`<button type="button" aria-pressed=${s === (this._template === 'separated' ? this._source : 'heat_pump') ? 'true' : 'false'}
+          @click=${() => this._pickSource(s)}>${this._t(`ed.source.${s}`)}</button>`)}</div>` : nothing}
+      ${this._switched && this._template === 'separated' ? html`<p class="hint switched">${this._t('ed.source.switched')}</p>` : nothing}
+      ${this._boilerFuel() ? html`<div class="hint">${this._t('wiz.fuel')}</div><div class="sources fuels">
+        ${BOILER_FUELS.map((f) => html`<button type="button" aria-pressed=${f === this._fuel ? 'true' : 'false'}
+          @click=${() => { this._fuel = f; }}>${this._t(`ed.fuel.${f}`)}</button>`)}</div>` : nothing}
       ${this._template === 'buffered' ? nothing : html`<label class="mode"><input type="checkbox" .checked=${this._dhw}
         @change=${(e: Event) => { this._dhw = (e.target as HTMLInputElement).checked; }}>${this._t('wiz.dhw')}</label>`}`;
   }

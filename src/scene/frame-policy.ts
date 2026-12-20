@@ -8,6 +8,8 @@ export interface FrameInputs {
   controlsMoving: boolean;
   /** a fan coil fan is turning (it can run with no water: fan-only mode) */
   fansSpinning: boolean;
+  /** the burner flame is burning or still dying down (false under reduced motion) */
+  flameAnimating: boolean;
   /** state/labels/size changed since the last frame */
   dirty: boolean;
 }
@@ -15,5 +17,5 @@ export interface FrameInputs {
 const FAN_STOPPED = 0.01;
 
 export function needsFrame(s: FrameInputs): boolean {
-  return s.anyFlow || s.controlsMoving || s.dirty || s.fansSpinning || s.fanSpeed > FAN_STOPPED;
+  return s.anyFlow || s.controlsMoving || s.dirty || s.fansSpinning || s.flameAnimating || s.fanSpeed > FAN_STOPPED;
 }

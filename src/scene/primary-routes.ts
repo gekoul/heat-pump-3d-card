@@ -4,7 +4,7 @@
  * water pipes, which come in through the low garden wall. The runtime draws exactly what `primaryPipeSpecs` returns.
  */
 import { Vector3 } from 'three';
-import { PLACE, ROOM, type V3 } from './layout-t1';
+import { FLOOR_BOILER_VIA, PLACE, ROOM, type V3 } from './layout-t1';
 import { PORT_LEAD, simplify, type Axis } from './pipes';
 import type { PlantParts, PrimaryPipe } from './plant';
 
@@ -29,6 +29,8 @@ export interface PrimaryPipeSpec {
    * `boiler`: from the hybrid boiler (`from`) back to the wall, along it, then forward into the end (see boilerRoute).
    */
   route?: 'monobloc_flow' | 'monobloc_return' | 'straight' | 'behind' | 'boiler';
+  /** `boiler` route: the height it climbs or drops to after the lead, before heading back to the wall (floor boiler). */
+  via?: number;
   order?: Axis[];
   /** Water runs from `to` to `from`. */
   reverse?: boolean;
@@ -78,6 +80,8 @@ export function distributionPorts(parts: Pick<PlantParts, 'header'>): { part: 'b
 export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe, PrimaryPipeSpec>> {
   const mono = parts.monobloc;
   const hybrid = parts.heatPump && parts.boiler;
+  // A floor-standing hybrid boiler's runs pass over the heat pump's flow run and under its return run.
+  const via = (y: number) => (parts.boilerModel === 'boiler_floor' ? { via: y } : {});
   const manifoldIn = p('manifold', 'port_flow_in');
   const sep = separatorSource(parts);
   // Hybrid: the heat pump's heating branch ends at the hybrid supply junction, coming along the flow run (no
@@ -118,10 +122,11 @@ export function primaryPipeSpecs(parts: PlantParts): Partial<Record<PrimaryPipe,
     // Hybrid: the boiler's flow comes along the wall into the hybrid supply junction from behind; its return leaves
     // the return junction towards the wall (see boilerRoute).
     boiler_flow: hybrid
-      ? { from: p('boiler', 'port_flow_out'), to: { at: HJ, dir: [0, 0, -1] }, kind: 'flow', route: 'boiler' }
+      ? { from: p('boiler', 'port_flow_out'), to: { at: HJ, dir: [0, 0, -1] }, kind: 'flow', route: 'boiler', ...via(FLOOR_BOILER_VIA.flow) }
       : { from: p('boiler', 'port_flow_out'), to: flowTo, kind: 'flow' },
     boiler_return: hybrid
-      ? { from: p('boiler', 'port_return_in'), to: { at: J, dir: [0, 0, -1] }, kind: 'return', route: 'boiler', reverse: true }
+      ? { from: p('boiler', 'port_return_in'), to: { at: J, dir: [0, 0, -1] }, kind: 'return', route: 'boiler', reverse: true,
+        ...via(FLOOR_BOILER_VIA.ret) }
       : { from: { at: J, dir: [-1, 0, 0] }, to: p('boiler', 'port_return_in'), kind: 'return' },
     // Hybrid: on from the junction into the separator's source inlet: forward into the four-port buffer's inlet (the
     // junction sits on its lead), along the wall to the header's inlet or behind the tank to the shared supply tee.
@@ -177,11 +182,13 @@ export const BOILER_RUN_Z = -2.6;
  * wall → forward into the end along its lead (`to.d` points out of the end). Used for the flow into the hybrid supply
  * junction and (reversed) for the return from the return junction.
  */
-export function boilerRoute(boiler: Port, to: Port): Vector3[] {
-  const A = boiler.p.clone().addScaledVector(boiler.d, PORT_LEAD);
+export function boilerRoute(boiler: Port, to: Port, via?: number): Vector3[] {
+  const A0 = boiler.p.clone().addScaledVector(boiler.d, PORT_LEAD);
+  // A floor boiler first climbs / drops to `via` (clear of the heat pump's runs), then heads back to the wall.
+  const A = via === undefined ? A0 : new Vector3(A0.x, via, A0.z);
   const L = to.p.clone().addScaledVector(to.d, PORT_LEAD);
   const P = (x: number, y: number, z: number) => new Vector3(x, y, z);
-  return simplify([boiler.p.clone(), A, P(A.x, A.y, BOILER_RUN_Z), P(A.x, L.y, BOILER_RUN_Z), P(L.x, L.y, BOILER_RUN_Z), L, to.p.clone()]);
+  return simplify([boiler.p.clone(), A0, A, P(A.x, A.y, BOILER_RUN_Z), P(A.x, L.y, BOILER_RUN_Z), P(L.x, L.y, BOILER_RUN_Z), L, to.p.clone()]);
 }
 
 /** The `behind` route's run along the back: behind the tanks (buffer back face z -2.15), in line with the return junction. */
