@@ -2,7 +2,7 @@
 
 **English** | [Ελληνικά](./README.el.md)
 
-A Home Assistant dashboard card that shows a heating installation as an interactive 3D cutaway, animated from your sensors. It draws buffered, direct-to-emitter, heating-only and hydraulically separated plants, with a split or monobloc heat pump, a gas boiler or a parallel hybrid. The scene includes the outdoor and indoor units, hot-water cylinder, buffer tank or low-loss header, valves, pumps, and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation, and **Show 2D** opens a schematic of the same plant.
+A Home Assistant dashboard card that shows a heating installation as an interactive 3D cutaway, animated from your sensors. It draws buffered, direct-to-emitter, heating-only and hydraulically separated plants, with a split or monobloc heat pump, a gas, oil, pellet or electric boiler, or a parallel hybrid. The scene includes the outdoor and indoor units, hot-water cylinder, buffer tank or low-loss header, valves, pumps, and zones with underfloor heating, radiators or fan coils. Engineer view shows the readings and rules behind the animation, and **Show 2D** opens a schematic of the same plant.
 
 <img width="1790" height="738" alt="image" src="https://github.com/user-attachments/assets/2758efd1-7fce-412a-88de-f5c8be6b36b9" />
 
@@ -63,7 +63,7 @@ The 3D scene draws four layouts. Each works with a split or a monobloc heat pump
 | `template: direct` | Heat pump feeding all zones on one primary manifold. No buffer, mixing valve or secondary pump. |
 | `template: heating_only` | Space heating only: heat pump, buffer, secondary pump and optional mixing valve, with mixed and direct circuits. No hot-water cylinder or diverter. |
 | `template: separated` | Separate source and distribution loops joined by a four-port, two-pipe or three-pipe buffer or a low-loss header (`separator`). The distribution side matches the Buffered layout. See [Hydraulically separated systems](#hydraulically-separated-systems). |
-| `source: boiler` | Separated layout only. A wall-hung boiler replaces the heat pump. An optional cylinder sits on the boiler's diverter. |
+| `source: boiler` | Separated layout only. A boiler replaces the heat pump: wall-hung for gas and electric, floor-standing for oil and pellet (see [Boiler fuels](#boiler-fuels)). An optional cylinder sits on the boiler's diverter. |
 | `source: hybrid` | Separated layout only. The heat pump and the boiler both feed the separator. The cylinder stays on the heat-pump diverter. |
 | `unit.kind: split` | Outdoor unit, refrigerant pipes and an indoor hydro unit. The default. |
 | `unit.kind: monobloc` | Outdoor unit with water pipes running indoors, and a small wall controller with the display. No refrigerant pipes and no hydro unit. |
@@ -205,6 +205,38 @@ Boiler pipes animate while the boiler circulator runs, or while the boiler runs 
 
 Map a boiler running signal and an optional boiler circulator signal. Boiler supply, return, fuel energy (Wh or kWh) and electric power are optional. If the boiler is electric, map its electrical power and leave the fuel counter blank. The card reports these inputs separately. It exposes no equipment control actions.
 
+### Boiler fuels
+
+Under **Heat source**, a boiler or hybrid also asks for the **Boiler fuel**: gas (the default), oil, pellet or electric. On the Buffered layout, choosing **Boiler** or **Parallel hybrid** switches the card to Separated with a four-port buffer, keeping your zones, sensors and cylinder.
+
+- **Gas** and **electric** boilers hang on the wall. While the burner is on, the boiler's display shows a blue flame (gas) or a lightning bolt (electric).
+- **Oil** and **pellet** boilers stand on the floor with a flue. A flame burns in the sight window while the burner is on: small and calm at low modulation, full at 100 %. It grows on ignition and fades when the burner stops. A pellet boiler adds a hopper whose window shows the pellet level.
+- The burner counts as on while the boiler runs, or while its circulator runs when no running signal is mapped. With reduced motion the flame is still; when it is out, the card stops drawing frames.
+
+Optional readings, each shown as a label by the boiler and in **Engineer view** only when mapped and meaningful for the fuel: **Burner modulation** (%), **Flue gas** temperature, **Burner status** text, **Pellet hopper** level (%, pellet only) and **Oil tank** level (oil only).
+
+**Fuel use and cost:** under **Efficiency**, each period can take the boiler's fuel counter (**Boiler fuel used**): gas in m³ or kWh, oil in litres, pellets in kg, electric in kWh. With a **Boiler fuel price** (per unit of that counter) and a currency, **Energy & Cost** shows the amount and its cost, e.g. *Pellets 12 kg · €4.56*. A counter in another unit shows as unavailable instead of a wrong cost. A boiler-only plant shows this section with its fuel rows alone.
+
+```yaml
+type: custom:heat-pump-3d-card
+template: separated
+separator: buffer
+source: boiler
+boiler:
+  fuel: pellet
+  price: 0.38
+  currency: EUR
+entities:
+  boiler_running: binary_sensor.boiler_burner
+  boiler_modulation: sensor.boiler_modulation
+  boiler_flue_temp: sensor.boiler_flue_temperature
+  pellet_level: sensor.boiler_pellet_level
+efficiency:
+  periods:
+    day:
+      fuel: sensor.boiler_pellets_today
+```
+
 For hybrid heat-pump COP, enable **COP meters cover the heat pump alone** under **Efficiency** after confirming the heat and electricity readings exclude the boiler and its output. A shared heat meter downstream of both sources cannot isolate heat-pump COP while both sources contribute.
 
 [Examples of parallel heat sources and separated systems](https://www.caleffi.com/en-us/blog/design-details-air-water-heat-pump)
@@ -273,7 +305,7 @@ efficiency:
 - **What does this mean?** Select the small **i** next to COP, ΔT, defrost or the buffer reading for a one-line explanation.
 - **Alerts:** the card warns when a supply, return or power reading stops updating while the heat pump or boiler runs, when the backup heater is on, during defrost, and when supply and return stay too close after the compressor has run for 10 minutes. Change or switch them off under **Alerts** in the editor's **Check** tab. Alerts use live readings only.
 - **Boiler-only plants:** a boiler source shows boiler supply, return and on/off tiles, and the camera frames the house without an outdoor unit.
-- **Savings vs a boiler:** under **Efficiency → Compare with a boiler**, choose gas or oil, the fuel price (gas per kWh, oil per litre; 1 L ≈ 10 kWh) and the boiler efficiency (0.9 by default). Each period with heat and cost then shows what you saved, or what it cost more, against that boiler. It is marked *(estimated)* when the cost comes from a flat rate. On a parallel hybrid it needs **COP meters cover the heat pump alone**.
+- **Savings vs a boiler:** under **Efficiency → Compare with a boiler**, choose gas, oil or pellet, the fuel price (gas per kWh, oil per litre, pellets per kg; 1 L ≈ 10 kWh, 1 kg ≈ 4.8 kWh) and the boiler efficiency (0.9 by default, 0.85 for pellet). Each period with heat and cost then shows what you saved, or what it cost more, against that boiler. It is marked *(estimated)* when the cost comes from a flat rate. On a parallel hybrid it needs **COP meters cover the heat pump alone**.
 
 ```yaml
 efficiency:
@@ -288,7 +320,7 @@ alerts:
 
 ## Beta versions
 
-New features first ship as betas: GitHub pre-releases named like `v1.0.0-beta.1`. HACS installs the latest stable release unless you ask for another. To try a beta, open the card in HACS, select **Download** (or **Redownload**), and pick the beta under **Need a different version?**. The stable release (v1.0.0) follows when the beta has settled.
+New features first ship as betas: GitHub pre-releases named like `v1.1.0-beta.1`. HACS installs the latest stable release unless you ask for another. To try a beta, open the card in HACS, select **Download** (or **Redownload**), and pick the beta under **Need a different version?**. The stable release follows when the beta has settled.
 
 ## License
 
