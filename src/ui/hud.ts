@@ -17,12 +17,15 @@ const REASON_LABEL: Record<string, TKey> = {
 
 /** Overlay: three headline numbers, the mode pill and (optionally) the engineer panel. */
 export class Hp3dHud extends LitElement {
-  static properties = { state: { attribute: false }, status: { attribute: false }, engineer: { type: Boolean }, parts: { attribute: false }, lang: { type: String, reflect: true } };
+  static properties = { state: { attribute: false }, status: { attribute: false }, engineer: { type: Boolean }, parts: { attribute: false },
+    boilerRows: { attribute: false }, lang: { type: String, reflect: true } };
   state?: PlantState;
   /** The plain one-line sentence (plainStatus); a shorter variant shows on narrow cards. */
   status?: PlainStatus;
   /** Which tanks the plant has (from plantParts); unset means both, as on a Buffered plant. */
   parts?: { buffer: boolean; cylinder: boolean };
+  /** The boiler's mapped fuel readings and fuel use (boilerRows); none on a heat-pump plant. */
+  boilerRows?: { title: string; value: string }[];
   engineer = false;
   lang: Lang = 'en';
 
@@ -114,6 +117,8 @@ export class Hp3dHud extends LitElement {
         ${this.parts?.cylinder === false ? nothing : html`<div class="row"><b>${tr('eng.cylinderBottom')}</b><span>${formatTemp(s.temps.dhwBottom, l)}</span></div>`}
         ${this.parts?.buffer === false ? nothing : html`<div class="row"><b>${tr('eng.bufferBottom')}${this._hint('buffer')}</b><span>${formatTemp(s.temps.bufBottom, l)}</span></div>`}
         ${s.reasons.direct !== undefined ? html`<div class="row"><b>${tr('eng.unmixed')}</b><span>${s.reasons.direct}</span></div>` : nothing}
+        ${this.boilerRows?.length ? html`<div class="sec">${tr('eng.boiler')}</div>
+          ${this.boilerRows.map((r) => html`<div class="row"><b>${r.title}</b><span>${r.value}</span></div>`)}` : nothing}
         ${s.zones.map((z, i) => html`<div class="row"><b>${z.name}</b><span>${z.label} · ${s.reasons[`zone:${i}`] ?? ''}</span></div>`)}
       </div>` : nothing}
     `;

@@ -10,6 +10,8 @@ import { localeOf, readStoredLanguage, resolveLanguage, storeLanguage, t, type L
 import { readText } from './state/read';
 import { attentionCount, checkSetup } from './state/check';
 import { plainStatus } from './state/plain-status';
+import { boilerRows, fuelUseText } from './ui/boiler-readings';
+import { COP_PERIODS } from './config';
 import { liveAlerts, trackCompressor, type AlertMemory } from './state/alerts';
 import { fetchHistory, historyEntityIds, overviewStyles, renderOverview } from './ui/overview';
 import { plantParts } from './scene/plant';
@@ -446,7 +448,9 @@ export class HeatPump3dCard extends LitElement {
 
   private _efficiencyView() {
     const efficiency = this._state?.efficiency;
-    if (!efficiency?.periods.length) return nothing;
+    const fuelUse = efficiency?.fuel ?? [];
+    if (!efficiency || (!efficiency.periods.length && !fuelUse.length)) return nothing;
+    const boilerFuel = this._state?.boiler?.fuel ?? 'gas';
     const l = this.language;
     const tr = (key: TKey) => t(l, key);
     const defrost = tr(efficiency.defrost === 'included' ? 'eff.defrostIncluded'
@@ -454,8 +458,14 @@ export class HeatPump3dCard extends LitElement {
 
     return html`<section class="period-cop" aria-label=${tr('eff.aria')}>
       <h3>${tr('eff.title')}</h3>
-      <p>${efficiency.scope ?? tr('eff.scopeUnspecified')} · ${defrost}</p>
-      ${efficiency.periods.map((reading) => html`<details>
+      ${efficiency.periods.length ? html`<p>${efficiency.scope ?? tr('eff.scopeUnspecified')} · ${defrost}</p>` : nothing}
+      ${COP_PERIODS.flatMap((period) => {
+        const reading = efficiency.periods.find((r) => r.period === period);
+        const fuel = fuelUse.find((u) => u.period === period);
+        const fuelSpan = fuel ? html`<span class="fuel-use">${tr(`fuelUse.${boilerFuel}`)} ${fuelUseText(fuel, l)}</span>` : nothing;
+        if (!reading) return fuel ? [html`<details><summary><span class="period-summary">
+          <strong>${tr(`period.${period}`)}</strong>${fuelSpan}</span></summary></details>`] : [];
+        return [html`<details>
         <summary><span class="period-summary">
           <strong>${tr(`period.${reading.period}`)}</strong>
           ${this._config?.efficiency.periods[reading.period]?.electricity ? html`<span>${tr('eff.electricity')}
@@ -471,9 +481,11 @@ export class HeatPump3dCard extends LitElement {
             fuel: t(l, `fuel.${reading.savings.fuel}`),
             value: new Intl.NumberFormat(localeOf(l), { style: 'currency', currency: reading.savings.currency }).format(Math.abs(reading.savings.value)),
           })}${reading.savings.estimated ? ` ${t(l, 'eff.estimatedMark')}` : ''}</span>` : nothing}
+          ${fuelSpan}
         </span></summary>
         <p>${reading.detail}</p>
-      </details>`)}
+      </details>`];
+      })}
     </section>`;
   }
 
@@ -500,6 +512,7 @@ export class HeatPump3dCard extends LitElement {
         { title: tr('eq.boilerElectricity'), entity: e.boiler_electricity, value: formatPower(boiler.electricityKw, l) },
         { title: tr('eq.boilerFuel'), entity: e.boiler_fuel_energy, value: boiler.fuelKwh === null ? tr('common.NoData') : formatStat(boiler.fuelKwh, 'kWh', null, l) },
       ] : []),
+      ...boilerRows(cfg, s, l),
       ...cfg.zones.map((zone, i) => ({
         title: zone.name || tr('common.zone', { n: i + 1 }),
         entity: zone.control ?? zone.temperature,
@@ -552,7 +565,7 @@ export class HeatPump3dCard extends LitElement {
         ${available.map(([label, value, format]) => html`<div><dt>${label}${format === formatCop
           ? html`<${hintTag} .topic=${'cop'} .lang=${l}></${hintTag}>` : nothing}</dt><dd>${format(value ?? null, l)}</dd></div>`)}
       </dl>` : nothing}
-      ${!mode && !available.length && !s?.efficiency?.periods.length ? html`<p>${e?.duty || e?.flow_temp
+      ${!mode && !available.length && !s?.efficiency?.periods.length && !s?.efficiency?.fuel.length ? html`<p>${e?.duty || e?.flow_temp
         ? tr('status.waiting')
         : tr(source === 'boiler' ? 'status.pickBoiler' : 'status.pickHeatPump')}</p>` : nothing}
       ${this._efficiencyView()}
@@ -580,7 +593,7 @@ export class HeatPump3dCard extends LitElement {
     const l = this.language;
     return html`<ha-card lang=${l}>
       <div class="stage ${this._engineer ? 'eng' : ''}">
-        <${hudTag} .state=${this._state} .status=${this._config ? plainStatus(this._state, this._config, l) : undefined} .parts=${this._config ? plantParts(this._config) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
+        <${hudTag} .state=${this._state} .status=${this._config ? plainStatus(this._state, this._config, l) : undefined} .parts=${this._config ? plantParts(this._config) : undefined} .boilerRows=${this._config && this._state ? boilerRows(this._config, this._state, l) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
         ${this._setupHint()}
         <div class="view-actions">
           <button type="button" class="view-button" title=${t(l, 'btn.resetView')} aria-label=${t(l, 'btn.resetView')}

@@ -43,6 +43,7 @@ export const en = {
   'kpi.electricityIn': 'Electricity in',
   'kpi.hpElectricity': 'Heat pump electricity',
   'eng.energy': 'Energy',
+  'eng.boiler': 'Boiler',
   'eng.heatOut': 'Heat out',
   'eng.noSource': 'no source',
   'eng.rules': 'Rules',
@@ -218,6 +219,15 @@ export const en = {
   'eq.boilerReturn': 'Boiler return',
   'eq.boilerElectricity': 'Boiler electricity',
   'eq.boilerFuel': 'Boiler fuel energy',
+  'eq.modulation': 'Burner modulation',
+  'eq.flueTemp': 'Flue gas',
+  'eq.burnerStatus': 'Burner status',
+  'eq.pelletLevel': 'Pellet hopper',
+  'eq.oilTank': 'Oil tank',
+  'fuelUse.gas': 'Gas',
+  'fuelUse.oil': 'Oil',
+  'fuelUse.pellet': 'Pellets',
+  'fuelUse.electric': 'Boiler electricity',
 
   // Overview and history
   'ov.aria': 'Heat pump overview',
