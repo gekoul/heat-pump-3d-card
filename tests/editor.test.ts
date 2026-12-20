@@ -175,15 +175,16 @@ describe('options editor', () => {
     expect(lit).toBeDefined();
     lit.value = '600'; lit.dispatchEvent(new Event('change'));
     expect(seen.at(-1)!.buffer.litres).toBe(600);
-    // every TAB_FIELDS field is a plain control on its own tab
+    // every TAB_FIELDS field is a plain control on its own tab (a heat-pump plant has no boiler fuel-use pickers)
+    const boilerOnly = (f: { path: (string | number)[] }) => f.path[1] === 'periods' && f.path[3] === 'fuel';
     let total = 0;
     for (const id of ['heat_pump', 'tanks', 'circuits', 'efficiency'] as const) {
       await openTab(ed, TABS.indexOf(id));
-      const n = TAB_FIELDS[id].reduce((k, s) => k + s.fields.length, 0);
+      const n = TAB_FIELDS[id].reduce((k, s) => k + s.fields.filter((f) => !boilerOnly(f)).length, 0);
       expect(ed.shadowRoot!.querySelectorAll('[data-field]').length).toBe(n);
       total += n;
     }
-    expect(total).toBe(Object.values(TAB_FIELDS).flat().reduce((n, s) => n + s.fields.length, 0));
+    expect(total).toBe(Object.values(TAB_FIELDS).flat().reduce((n, s) => n + s.fields.filter((f) => !boilerOnly(f)).length, 0));
     // zone card pickers fall back to plain inputs too
     await openTab(ed, 3); await openZone(ed);
     const control = inputs().find((x) => x.value === 'climate.l')!;
