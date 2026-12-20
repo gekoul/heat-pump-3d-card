@@ -397,7 +397,9 @@ export class HeatPump3dCardEditor extends LitElement {
   private _pickSource(value: string) {
     if (this._config.template === 'buffered' && value !== 'heat_pump') {
       this._switched = true;
-      this._commit({ ...this._config, template: 'separated', separator: 'buffer', source: value });
+      // Buffered always has a cylinder; Separated keeps one only when dhw.enabled says so
+      const dhw = { ...(this._config.dhw as object | undefined), enabled: true };
+      this._commit({ ...this._config, template: 'separated', separator: 'buffer', source: value, dhw });
       return;
     }
     this.updateConfig(['source'], value);

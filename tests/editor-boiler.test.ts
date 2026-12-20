@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import '../src/editor/editor';
 import { validateConfig } from '../src/config';
 import { TAB_FIELDS } from '../src/editor/schema';
+import { plantParts } from '../src/scene/plant';
 
 type Raw = Record<string, any>;
 type Ed = HTMLElement & { setConfig(c: unknown): void; updateComplete: Promise<unknown>; _config: Raw };
@@ -38,6 +39,16 @@ describe('editor: boiler fuel and the Buffered switch', () => {
     expect(ed._config).toMatchObject({ template: 'separated', separator: 'buffer', source: 'boiler',
       zones: BUFFERED.zones, entities: BUFFERED.entities });
     expect(text(ed)).toContain('Boiler plants use the Separated layout with a four-port buffer, so the card switched to it.');
+    ed.remove();
+  });
+
+  it('picking_boiler_in_buffered_keeps_the_cylinder', async () => {
+    // Buffered always has a cylinder; Separated keeps one only with dhw.enabled, which a Buffered config rarely sets
+    const ed = await mountEditor(BUFFERED);
+    button(ed, 'Boiler')!.click();
+    await ed.updateComplete;
+    expect(ed._config.dhw?.enabled).toBe(true);
+    expect(plantParts(validateConfig(ed._config)).cylinder).toBe(true);
     ed.remove();
   });
 
