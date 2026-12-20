@@ -649,9 +649,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     const el = document.createElement('div');
     el.className = 'chip-stack';
     const o = new CSS2DObject(el);
-    // (a floor boiler's box would include its hidden hopper on an oil boiler: anchor over its flue instead)
-    o.position.copy(parts.heatPump ? wp(boiler, 'port_flow_out').add(v(BOILER_CHIP))
-      : parts.boilerModel === 'boiler_floor' ? wp(boiler, 'flue_top', 0.45) : above(boiler, 0.3));
+    // Off the boiler's left side, clear of the Flow / Return labels on its right (and, for the wall boiler, of the
+    // headline numbers above it); a floor boiler's box would include an oil boiler's hidden hopper: anchor on its flue.
+    const b = box(boiler);
+    o.position.copy(parts.boilerModel === 'boiler_floor' ? wp(boiler, 'flue_top', 0.25).add(new THREE.Vector3(parts.heatPump ? -1.1 : -0.75, 0, 0))
+      : parts.heatPump ? wp(boiler, 'port_flow_out').add(v(BOILER_CHIP))
+      : new THREE.Vector3(b.min.x - 0.85, b.min.y + 0.1, (b.min.z + b.max.z) / 2));
     scene.add(o);
     return el;
   })() : null;

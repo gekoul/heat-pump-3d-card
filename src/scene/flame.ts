@@ -64,7 +64,7 @@ const OIL = /* glsl */ `${COMMON}
     float root=smoothstep(.07,.0,abs(uv.y-base-.015))*smoothstep(w*.9,0.,abs(cx));
     col+=vec3(.12,.35,1.)*root*p*(.7+.3*noise(vec2(uv.x*20.,t*8.)));
     col+=vec3(.35,.38,.42)*step(uv.y,base-.01)*smoothstep(.12,.0,abs(cx))*.6;
-    gl_FragColor=vec4(vec3(.02,.022,.026)+col,1.);
+    gl_FragColor=vec4(pow(vec3(.02,.022,.026)+col, vec3(2.2)),1.);   // authored in sRGB; the card's output pass converts back
   }`;
 
 /** Pellet flame: slower tongues rising from a glowing ember bed, with the odd spark drifting up. */
@@ -90,7 +90,7 @@ const PELLET = /* glsl */ `${COMMON}
     if(r>.94){vec2 fp=fract(g)-vec2(.5+.35*(hash(id+3.)-.5),.5);
       float s=smoothstep(.07,.0,length(fp*vec2(1.,.55)));
       col+=vec3(1.,.62,.22)*s*p*smoothstep(1.,.3,uv.y)*step(base+.05,uv.y);}
-    gl_FragColor=vec4(vec3(.02,.022,.026)+col,1.);
+    gl_FragColor=vec4(pow(vec3(.02,.022,.026)+col, vec3(2.2)),1.);   // authored in sRGB; the card's output pass converts back
   }`;
 
 const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
