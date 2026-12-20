@@ -6,11 +6,9 @@ the top-back (`flue_top` marks its outlet, where the runtime puts the heat shimm
 256x96 aspect as the wall boiler's). The hopper stands on the -X side with a level window; `hopper_level` is the
 pellet column inside it, origin at its bottom and full at scale 1 (the runtime scales it vertically). `hopper`,
 `feed_tube` and `hopper_level` stay separate so the runtime can hide them on an oil boiler. The water ports leave
-the back low and point down, the heating flow on the right as on the wall boiler.
+the top (flow, pointing up) and the right side (return, pointing +X) where the scene's runs meet them.
 """
 import math
-
-from mathutils import Matrix
 
 from kit import shapes
 
@@ -88,13 +86,16 @@ def build():
     top = shapes.group("flue_top", root, (0, fy, H + 0.48))
     top.empty_display_size = 0.05
 
-    # water connections on the back, low: brass stubs out of the back panel, turning down; gas/oil line between them
-    for name, x in (("return_in", -0.14), ("flow_out", 0.14)):
-        shapes.cylinder(f"{name}_union", 0.024, 0.03, (x, BACK + 0.012, 0.30), rotation=(math.radians(90), 0, 0),
-                        mat="brass", bevel=0.003, verts=6, parent=root)
-        shapes.tube(f"{name}_stub", [(x, BACK, 0.30), (x, BACK + 0.07, 0.30), (x, BACK + 0.07, 0.16)], 0.014,
-                    mat="brass", parent=root, corner=0.03)
-        shapes.port(f"port_{name}", root, (x, BACK + 0.07, 0.16), (0, 0, -1))
+    # water connections (scene/layout-t1.ts FLOOR_BOILER): the flow leaves the top near the back, pointing up, into the
+    # hydro unit's flow run; the return enters the right side low, level with the return run along the wall
+    shapes.cylinder("flow_out_union", 0.024, 0.03, (0.20, 0.24, H + 0.012), mat="brass", bevel=0.003, verts=6, parent=root)
+    shapes.tube("flow_out_stub", [(0.20, 0.24, H), (0.20, 0.24, H + 0.04)], 0.014, mat="brass", parent=root)
+    shapes.port("port_flow_out", root, (0.20, 0.24, H + 0.04), (0, 0, 1))
+    shapes.cylinder("return_in_union", 0.024, 0.03, (W / 2 + 0.012, 0.11, 0.20), rotation=(0, math.radians(90), 0),
+                    mat="brass", bevel=0.003, verts=6, parent=root)
+    shapes.tube("return_in_stub", [(W / 2, 0.11, 0.20), (W / 2 + 0.05, 0.11, 0.20)], 0.014, mat="brass", parent=root)
+    shapes.port("port_return_in", root, (W / 2 + 0.05, 0.11, 0.20), (1, 0, 0))
+    # oil / gas supply line on the back
     shapes.tube("fuel_line", [(0.02, BACK, 0.22), (0.02, BACK + 0.05, 0.22), (0.02, BACK + 0.05, 0.06)], 0.006,
                 mat="copper", parent=root, corner=0.02)
     shapes.box("fuel_valve", (0.026, 0.026, 0.026), (0.02, BACK + 0.05, 0.12), mat="brass", bevel=0.004, parent=root)
@@ -114,11 +115,10 @@ def build():
                bevel=0, parent=hopper)
     shapes.box("hopper_window_glass", (0.06, 0.003, WIN_H), (HX, wfront - 0.012, WIN_Z0 + WIN_H / 2), mat="glass",
                bevel=0, parent=hopper)
-    # the pellet column behind the glass: origin at its bottom, full height at scale 1
-    lvl = shapes.box("hopper_level", (0.056, 0.004, WIN_H), (HX, wfront - 0.008, WIN_Z0 + WIN_H / 2), mat="pellet",
-                     bevel=0, parent=hopper)
-    lvl.data.transform(Matrix.Translation((0, 0, WIN_H / 2)))
-    lvl.location.z = WIN_Z0
+    # the pellet column behind the glass: an empty at its bottom (the runtime scales it vertically, full at scale 1)
+    # holding the column; the mesh itself is re-based by compression, so it cannot be the pivot
+    lvl = shapes.group("hopper_level", hopper, (HX, wfront - 0.008, WIN_Z0))
+    shapes.box("hopper_level_fill", (0.056, 0.004, WIN_H), (0, 0, WIN_H / 2), mat="pellet", bevel=0, parent=lvl)
 
     # auger feed: a tube from the hopper's base rising into the cabinet's side, with its motor at the hopper end
     feed = shapes.group("feed_tube", root)

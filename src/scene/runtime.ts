@@ -24,7 +24,7 @@ import type { Engine, EngineOptions } from './engine';
 import { CAMERA, GARDEN, MANIFOLD_PORT, PLACE, ROOM, STATS_FLOOR, TILE, tileLayout, type V3 } from './layout-t1';
 import { PIPE_R_ZONE, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLanes, zoneRoute,
   type DirectMain, type MixedMain } from './circuits';
-import { plantParts, primaryFlowOn } from './plant';
+import { hiddenBoilerNodes, plantParts, primaryFlowOn } from './plant';
 import { INDOOR_CHIPS, behindRoute, boilerRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
   directTeeX, type Part, type PipeEnd } from './primary-routes';
 import { cameraView, framedDistance } from './framing';
@@ -243,8 +243,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   const hydro = parts.heatPump && !parts.monobloc ? place('hydro_split', PLACE.hydro.pos, 0, 'hydro') : null;
   const controller = parts.heatPump && parts.monobloc ? place('wall_controller', PLACE.controller.pos, PLACE.controller.rotY, 'hydro') : null;
   controller?.scale.setScalar(PLACE.controller.scale);
-  const boilerSpot = parts.heatPump ? PLACE.boilerHybrid : PLACE.boiler;
-  const boiler = parts.boiler ? place('boiler_wall', boilerSpot.pos, boilerSpot.rotY, 'boiler') : null;
+  const floorBoiler = parts.boilerModel === 'boiler_floor';
+  const boilerSpot = floorBoiler ? (parts.heatPump ? PLACE.boilerFloorHybrid : PLACE.boilerFloor)
+    : parts.heatPump ? PLACE.boilerHybrid : PLACE.boiler;
+  const boiler = parts.boilerModel ? place(parts.boilerModel, boilerSpot.pos, boilerSpot.rotY, 'boiler') : null;
+  // the hopper and its feed only on a pellet boiler, the flue on every boiler but an electric one
+  for (const name of hiddenBoilerNodes(parts)) { const n = boiler?.getObjectByName(name); if (n) n.visible = false; }
   place('expansion_vessel', PLACE.expansion.pos);
   const diverter = parts.diverter ? place('diverter_3way', PLACE.diverter.pos) : null;
   const dhw = parts.cylinder ? place('dhw_cylinder', PLACE.dhw.pos, 0, 'dhw') : null;
@@ -463,7 +467,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     else if (s.route === 'monobloc_return') tube(k, monoblocReturnRoute(from, to), color, style, r);
     else if (s.route === 'straight') tube(k, [from.p, to.p], color, style, r);
     else if (s.route === 'behind') tube(k, behindRoute(from, to), color, style, r);
-    else if (s.route === 'boiler') tube(k, boilerRoute(from, to), color, style, r, s.reverse ?? false);
+    else if (s.route === 'boiler') tube(k, boilerRoute(from, to, s.via), color, style, r, s.reverse ?? false);
     else pipe(k, from, to, color, style, r, s.order, s.reverse ?? false);
     // A brass tee body where a source pipe joins a distribution pipe (two- and three-pipe buffers).
     for (const e of [s.from, s.to]) if ('offset' in e) teeFitting(endOf(e).p);

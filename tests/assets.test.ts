@@ -5,6 +5,8 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 
+import { FLOOR_BOILER } from '../src/scene/layout-t1';
+
 const ASSETS = join(__dirname, '..', 'assets');
 const BUDGET_BYTES = 5 * 1024 * 1024;
 
@@ -70,6 +72,17 @@ describe('wall-hung boiler model', () => {
 
 describe('boiler models', () => {
   const manifest = () => JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
+
+  it('floor_boiler_ports_sit_where_the_layout_expects', async () => {
+    await MeshoptDecoder.ready;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+    const doc = await io.read(join(ASSETS, 'boiler_floor.glb'));
+    const node = (n: string) => doc.getRoot().listNodes().find((x) => x.getName() === n)!;
+    const close = (a: number[], b: number[]) => a.forEach((c, i) => expect(c).toBeCloseTo(b[i], 3));
+    close(node('port_flow_out').getWorldTranslation(), FLOOR_BOILER.flowPort);
+    close(node('port_return_in').getWorldTranslation(), FLOOR_BOILER.returnPort);
+    close(node('hopper_level').getWorldTranslation().slice(1, 2), [0.18]);
+  });
 
   it('floor_boiler_model_nodes', () => {
     expect(manifest().boiler_floor.nodes).toEqual(['boiler_floor', 'display', 'led_status', 'sight_window', 'flue_top', 'hopper',
