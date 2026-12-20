@@ -67,3 +67,22 @@ describe('wall-hung boiler model', () => {
     expect(m.boiler_wall.stretch).toBeUndefined();
   });
 });
+
+describe('boiler models', () => {
+  const manifest = () => JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
+
+  it('floor_boiler_model_nodes', () => {
+    expect(manifest().boiler_floor.nodes).toEqual(['boiler_floor', 'display', 'led_status', 'sight_window', 'flue_top', 'hopper',
+      'feed_tube', 'hopper_level', 'port_flow_out', 'port_return_in']);
+    expect(manifest().boiler_floor.portAxis).toBe('+Y');
+    expect(manifest().boiler_floor.stretch).toBeUndefined();
+  });
+
+  it('wall_boiler_has_a_flue_node', () => {
+    expect(manifest().boiler_wall.nodes).toEqual(['boiler_wall', 'display', 'led_status', 'flue', 'port_flow_out', 'port_return_in']);
+  });
+
+  it('floor_boiler_size_is_reasonable', () => {
+    expect(statSync(join(ASSETS, 'boiler_floor.glb')).size).toBeLessThan(400_000);
+  });
+});
