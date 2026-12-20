@@ -1,6 +1,7 @@
 import { hasSinglePrimaryRoute, type BoilerFuel, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
 import { readPeriodCop, type PeriodCop } from './efficiency';
+import { readFuelUse, type FuelUse } from './fuel';
 import { readControl } from './control';
 import { readNumber, readOnOff, readStat, readTankLevel, readText } from './read';
 import { formatNumber, t, tileName, type Lang, type TKey } from '../i18n';
@@ -50,7 +51,8 @@ export interface PlantState {
     pelletLevel: number | null;
     /** Oil tank level in % or litres, as reported (oil only). */
     oilTank: { value: number; unit: '%' | 'L' } | null };
-  efficiency?: { periods: PeriodCop[]; scope?: string; defrost: HeatPumpCardConfig['efficiency']['defrost'] };
+  /** periods: the heat pump's per-period readings; fuel: the boiler's per-period fuel use (boiler and hybrid plants). */
+  efficiency?: { periods: PeriodCop[]; fuel: FuelUse[]; scope?: string; defrost: HeatPumpCardConfig['efficiency']['defrost'] };
   reasons: Record<string, string>;
   /** Language the labels and reasons were written in. */
   lang?: Lang;
@@ -309,7 +311,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
   const periods = hasHeatPump ? readPeriodCop(cfg.efficiency, hass, lang) : [];
   const efficiency = { periods: allowHeatPumpCop ? periods : periods.map(({ savings: _savings, ...reading }) => ({
     ...reading, cop: null, detail: tr('effd.hpOnly'),
-  })), scope, defrost };
+  })), fuel: readFuelUse(cfg, hass), scope, defrost };
   return { mode, compressor, primaryFlow, diverter, secondaryFlow, directFlow, zones, stats, temps,
     kpi: { heatKw, heatEstimated, copReported, cop, powerKw, available: kpiAvailability(cfg) }, boiler, efficiency, reasons, lang };
 }
