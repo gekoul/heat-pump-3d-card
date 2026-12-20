@@ -83,6 +83,9 @@ describe('setup wizard', () => {
     await click(ed, 'button.next');
     expect($$(ed, 'button.layout')).toHaveLength(4);
     expect($$(ed, 'button.layout svg')).toHaveLength(4);
+    // Buffered offers the source choice (boiler/hybrid switch to Separated); Direct does not.
+    expect(wiz(ed)!.shadowRoot!.querySelector('.sources')).not.toBeNull();
+    await click(ed, 'button.layout[data-template="direct"]');
     expect(wiz(ed)!.shadowRoot!.querySelector('.sources')).toBeNull();
     await click(ed, 'button.layout[data-template="separated"]');
     expect(wiz(ed)!.shadowRoot!.querySelector('.sources')).not.toBeNull();
@@ -137,5 +140,53 @@ describe('setup wizard', () => {
     const ed = await mount(HeatPump3dCard.getStubConfig(), { ...MEL, language: 'el' });
     await settle(ed);
     expect(wiz(ed)!.shadowRoot!.textContent).toContain(t('el', 'wiz.device.title'));
+  });
+});
+
+describe('wizard: boiler sources and fuel', () => {
+  async function toLayout(config: unknown) {
+    const ed = await mount(config);
+    await settle(ed);
+    await click(ed, 'button.next');
+    return ed;
+  }
+  const sourceButton = (ed: Ed, label: string) => $$(ed, '.sources button').find((b) => b.textContent!.trim() === label)!;
+  const fuelButton = (ed: Ed, label: string) => $$(ed, '.fuels button').find((b) => b.textContent!.trim() === label)!;
+  async function applyAll(ed: Ed) {
+    let got: Record<string, any> | undefined;
+    ed.addEventListener('config-changed', (e) => { got = (e as CustomEvent).detail.config; });
+    await click(ed, 'button.next');
+    await click(ed, 'button.next');
+    await click(ed, 'button.apply');
+    return got!;
+  }
+
+  it('wizard_buffered_boiler_becomes_separated', async () => {
+    const ed = await toLayout({ template: 'buffered' });
+    expect($(ed, '.sources')).not.toBeNull();
+    sourceButton(ed, 'Boiler').click();
+    await settle(ed);
+    expect($(ed, 'button.layout[data-template="separated"]').getAttribute('aria-pressed')).toBe('true');
+    expect(wiz(ed)!.shadowRoot!.textContent).toContain(t('en', 'ed.source.switched'));
+    expect(await applyAll(ed)).toMatchObject({ template: 'separated', source: 'boiler', boiler: { fuel: 'gas' } });
+  });
+
+  it('wizard_writes_the_chosen_fuel', async () => {
+    const ed = await toLayout({ template: 'separated', source: 'hybrid' });
+    expect($(ed, '.fuels')).not.toBeNull();
+    fuelButton(ed, 'Pellet').click();
+    await settle(ed);
+    expect(await applyAll(ed)).toMatchObject({ template: 'separated', source: 'hybrid', boiler: { fuel: 'pellet' } });
+  });
+
+  it('wizard_keeps_existing_boiler_price', async () => {
+    const ed = await toLayout({ template: 'separated', source: 'boiler', boiler: { fuel: 'oil', price: 1.1, currency: 'EUR' } });
+    expect(fuelButton(ed, 'Oil').getAttribute('aria-pressed')).toBe('true');
+    expect((await applyAll(ed)).boiler).toEqual({ fuel: 'oil', price: 1.1, currency: 'EUR' });
+  });
+
+  it('heat_pump_source_asks_no_fuel', async () => {
+    const ed = await toLayout({ template: 'separated' });
+    expect($(ed, '.fuels')).toBeNull();
   });
 });

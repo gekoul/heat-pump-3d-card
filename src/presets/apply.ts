@@ -1,4 +1,4 @@
-import { defaultCircuit, type HeatSource, type TemplateId, type ZoneType } from '../config';
+import { defaultCircuit, type BoilerFuel, type HeatSource, type TemplateId, type ZoneType } from '../config';
 import { setPath, withZones, zonesOf } from '../editor/schema';
 import type { DiverterRule, Proposal } from './types';
 
@@ -12,6 +12,8 @@ export interface SetupInput {
   presetId?: string;
   template?: TemplateId;
   source?: HeatSource;
+  /** The boiler's fuel (boiler and hybrid sources); its price and currency are kept. */
+  fuel?: BoilerFuel;
   dhwEnabled?: boolean;
   zones?: { type: ZoneType }[];
   unitKind?: 'split' | 'monobloc';
@@ -33,6 +35,7 @@ export function applySetup(config: Raw, input: SetupInput): Raw {
   if (input.presetId) c.preset = input.presetId;
   if (input.template) c.template = input.template;
   if (input.source) c.source = input.source;
+  if (input.fuel) c = setPath(c, ['boiler', 'fuel'], input.fuel);
   if (input.dhwEnabled !== undefined) c = setPath(c, ['dhw', 'enabled'], input.dhwEnabled);
   if (input.unitKind && (input.replace || !c.unit?.kind)) c = setPath(c, ['unit', 'kind'], input.unitKind);
   if (input.zones) {

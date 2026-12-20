@@ -546,6 +546,7 @@ export const en = {
   'wiz.layout.separated': 'Separator or low-loss header',
   'wiz.dhw': 'Has a hot-water cylinder',
   'wiz.source': 'Heat source',
+  'wiz.fuel': 'Boiler fuel',
   'wiz.zones.title': 'How many heating zones?',
   'wiz.zones.hint': 'A zone is a room or group of rooms with its own valve or thermostat. You can name them later.',
   'wiz.zone': 'Zone {n}',
