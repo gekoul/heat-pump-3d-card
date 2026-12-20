@@ -29,6 +29,7 @@ export const ROLES = [
   'compressor_running', 'defrost', 'auxiliary_heat', 'secondary_pump_running',
   'primary_flow_rate', 'boiler_running', 'boiler_pump', 'boiler_supply', 'boiler_return', 'boiler_fuel_energy', 'boiler_electricity',
   'dhw_top', 'dhw_bottom', 'buffer_top', 'buffer_bottom', 'secondary_pump_power',
+  'boiler_modulation', 'boiler_flue_temp', 'boiler_status', 'pellet_level', 'oil_tank_level',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
 
@@ -49,8 +50,11 @@ export interface ZoneConfig {
 
 export interface ThresholdRule { entity: string; above: number }
 
-/** Fuel of the boiler the heat pump is compared with. */
-export type Fuel = 'gas' | 'oil';
+/** Fuel of the boiler the heat pump is compared with (an electric boiler burns nothing to compare with). */
+export type Fuel = 'gas' | 'oil' | 'pellet';
+/** Fuel of the plant's own boiler (source 'boiler' or 'hybrid'): sets its look, readings and fuel units. */
+export const BOILER_FUELS = ['gas', 'oil', 'pellet', 'electric'] as const;
+export type BoilerFuel = typeof BOILER_FUELS[number];
 
 export interface HeatPumpCardConfig {
   type?: string;
@@ -66,15 +70,18 @@ export interface HeatPumpCardConfig {
   inline_volumiser: boolean;
   separator: Separator;
   source: HeatSource;
+  /** The plant's boiler: fuel (default gas), price per unit of its fuel-use sensor, currency (default: flat_rate's). */
+  boiler: { fuel: BoilerFuel; price?: number; currency?: string };
   efficiency: {
     scope?: string;
     defrost: 'included' | 'excluded' | 'unknown';
     water: boolean;
     heat_pump_only: boolean;
     flat_rate?: { price: number; currency: string };
-    /** Savings vs a boiler: gas price per kWh, oil price per litre. Present only with a price. */
+    /** Savings vs a boiler: gas price per kWh, oil price per litre, pellet price per kg. Present only with a price. */
     compare?: { fuel: Fuel; price: number; efficiency: number };
-    periods: Partial<Record<CopPeriod, EnergyPair & { cost?: string }>>;
+    /** Per period: heat and electricity meters, a cost sensor, and the boiler's fuel-use sensor. */
+    periods: Partial<Record<CopPeriod, EnergyPair & { cost?: string; fuel?: string }>>;
   };
   /** Live alerts in the attention banner (the M1 sensor check is not affected by `enabled`). */
   alerts: { enabled: boolean; stale_minutes: number; low_dt: number; backup_heater: boolean; defrost: boolean };
@@ -213,10 +220,18 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
   const cmp = obj(efficiency.compare);
   const inRange = (v: unknown, lo: number, hi: number, loOpen = false): v is number =>
     typeof v === 'number' && Number.isFinite(v) && (loOpen ? v > lo : v >= lo) && v <= hi;
+  const cmpFuel: Fuel = cmp.fuel === 'oil' || cmp.fuel === 'pellet' ? cmp.fuel : 'gas';
   const compare = typeof cmp.price === 'number' && Number.isFinite(cmp.price) && cmp.price > 0
-    ? { fuel: cmp.fuel === 'oil' ? 'oil' as const : 'gas' as const, price: cmp.price,
-      efficiency: inRange(cmp.efficiency, 0.3, 1.1) ? cmp.efficiency : 0.9 }
+    ? { fuel: cmpFuel, price: cmp.price,
+      efficiency: inRange(cmp.efficiency, 0.3, 1.1) ? cmp.efficiency : cmpFuel === 'pellet' ? 0.85 : 0.9 }
     : undefined;
+  const bo = obj(r.boiler);
+  const boilerCurrency = str(bo.currency)?.trim().toUpperCase();
+  const boiler: HeatPumpCardConfig['boiler'] = {
+    fuel: BOILER_FUELS.includes(bo.fuel) ? bo.fuel : 'gas',
+    ...(typeof bo.price === 'number' && Number.isFinite(bo.price) && bo.price > 0 ? { price: bo.price } : {}),
+    ...(boilerCurrency && /^[A-Z]{3}$/.test(boilerCurrency) ? { currency: boilerCurrency } : {}),
+  };
   const al = obj(r.alerts);
 
   return {
@@ -236,6 +251,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     inline_volumiser: r.template === 'direct' && r.inline_volumiser === true,
     separator: r.template === 'separated' && SEPARATORS.includes(r.separator) ? r.separator : 'buffer',
     source: r.template === 'separated' && HEAT_SOURCES.includes(r.source) ? r.source : 'heat_pump',
+    boiler,
     efficiency: {
       scope: str(efficiency.scope)?.trim() || undefined,
       defrost: efficiency.defrost === 'included' || efficiency.defrost === 'excluded' ? efficiency.defrost : 'unknown',
@@ -248,7 +264,9 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
         const heat = str(pair.heat);
         const electricity = str(pair.electricity);
         const cost = str(pair.cost)?.trim() || undefined;
-        return heat || electricity || cost ? [[period, { heat, electricity, ...(cost ? { cost } : {}) }]] : [];
+        const fuel = str(pair.fuel);
+        return heat || electricity || cost || fuel
+          ? [[period, { heat, electricity, ...(cost ? { cost } : {}), ...(fuel ? { fuel } : {}) }]] : [];
       })),
     },
     alerts: {

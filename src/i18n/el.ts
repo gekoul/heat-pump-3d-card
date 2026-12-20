@@ -549,6 +549,7 @@ export const el: Record<TKey, string> = {
   'eff.estimatedMark': '(εκτίμηση)',
   'fuel.gas': 'αερίου',
   'fuel.oil': 'πετρελαίου',
+  'fuel.pellet': 'πέλλετ',
   'f.compare': 'Σύγκριση με λέβητα (προαιρετικό)',
   'f.compare_fuel': 'Καύσιμο λέβητα',
   'f.compare_fuel.gas': 'Αέριο',

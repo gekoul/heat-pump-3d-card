@@ -567,6 +567,7 @@ export const en = {
   'eff.estimatedMark': '(estimated)',
   'fuel.gas': 'gas',
   'fuel.oil': 'oil',
+  'fuel.pellet': 'pellet',
   'f.compare': 'Compare with a boiler (optional)',
   'f.compare_fuel': 'Boiler fuel',
   'f.compare_fuel.gas': 'Gas',
