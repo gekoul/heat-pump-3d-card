@@ -1,8 +1,8 @@
-import { hasSinglePrimaryRoute, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
+import { hasSinglePrimaryRoute, type BoilerFuel, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
 import { readPeriodCop, type PeriodCop } from './efficiency';
 import { readControl } from './control';
-import { readNumber, readOnOff, readStat, readText } from './read';
+import { readNumber, readOnOff, readStat, readTankLevel, readText } from './read';
 import { formatNumber, t, tileName, type Lang, type TKey } from '../i18n';
 
 export type Mode = 'heating' | 'cooling' | 'dhw' | 'circulating' | 'defrost' | 'auxiliary' | 'idle' | 'unknown';
@@ -37,7 +37,19 @@ export interface PlantState {
     /** Which headline numbers have a configured source (minimum mode hides the rest). Unset: show all. */
     available?: KpiAvailability };
   boiler?: { running: boolean | null; pump: boolean | null; supply: number | null; ret: number | null;
-    fuelKwh: number | null; electricityKw: number | null };
+    fuelKwh: number | null; electricityKw: number | null;
+    fuel: BoilerFuel;
+    /** The burner is firing: the running signal, else the boiler pump; null when neither reads. */
+    burnerOn: boolean | null;
+    /** Burner modulation, 0-100 %; never on an electric boiler. */
+    modulation: number | null;
+    flueTemp: number | null;
+    /** The boiler's own status or error text, as reported. */
+    status: string | null;
+    /** Pellet hopper level, 0-100 % (pellet only). */
+    pelletLevel: number | null;
+    /** Oil tank level in % or litres, as reported (oil only). */
+    oilTank: { value: number; unit: '%' | 'L' } | null };
   efficiency?: { periods: PeriodCop[]; scope?: string; defrost: HeatPumpCardConfig['efficiency']['defrost'] };
   reasons: Record<string, string>;
   /** Language the labels and reasons were written in. */
@@ -89,9 +101,20 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
   const allowHeatPumpCop = hasHeatPump && (cfg.source !== 'hybrid' || cfg.efficiency.heat_pump_only);
   const boilerElectricity = readNumber(hass, e.boiler_electricity, 'power_w');
   const boilerFuel = readNumber(hass, e.boiler_fuel_energy, 'energy_kwh');
+  const fuel = cfg.boiler?.fuel ?? 'gas';
+  const pct = (v: number | null) => (v === null ? null : Math.min(100, Math.max(0, v)));
+  const boilerRunning = readOnOff(hass, e.boiler_running);
+  const boilerPump = readOnOff(hass, e.boiler_pump);
   const boiler = cfg.source === 'heat_pump' ? undefined : {
-    running: readOnOff(hass, e.boiler_running),
-    pump: readOnOff(hass, e.boiler_pump),
+    running: boilerRunning,
+    pump: boilerPump,
+    fuel,
+    burnerOn: boilerRunning ?? boilerPump,
+    modulation: fuel === 'electric' ? null : pct(readNumber(hass, e.boiler_modulation, 'percent')),
+    flueTemp: fuel === 'electric' ? null : readNumber(hass, e.boiler_flue_temp, 'temp_c'),
+    status: readText(hass, e.boiler_status),
+    pelletLevel: fuel === 'pellet' ? pct(readNumber(hass, e.pellet_level, 'percent')) : null,
+    oilTank: fuel === 'oil' ? readTankLevel(hass, e.oil_tank_level) : null,
     supply: readNumber(hass, e.boiler_supply, 'temp_c'),
     ret: readNumber(hass, e.boiler_return, 'temp_c'),
     fuelKwh: boilerFuel !== null && boilerFuel >= 0 ? boilerFuel : null,

@@ -117,7 +117,8 @@ export function plantParts(cfg: PlantCfg): PlantParts {
 
 /** Which primary pipes carry water or refrigerant now; every key of `p.primaryPipes` is present. */
 export function primaryFlowOn(p: PlantParts,
-  s: Pick<PlantState, 'compressor' | 'primaryFlow' | 'diverter'> & Partial<Pick<PlantState, 'boiler'>>): Record<string, boolean> {
+  s: Pick<PlantState, 'compressor' | 'primaryFlow' | 'diverter'>
+    & { boiler?: Pick<NonNullable<PlantState['boiler']>, 'running' | 'pump'> }): Record<string, boolean> {
   const primary = s.primaryFlow === true;
   // The boiler's water moves with its circulator; without a circulator signal, with its running signal.
   const boilerOn = p.boiler && (s.boiler?.pump ?? s.boiler?.running) === true;
