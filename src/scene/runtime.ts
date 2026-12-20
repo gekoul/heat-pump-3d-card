@@ -33,6 +33,8 @@ import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
 import { makeChip, makePairChip, setChipValue, setPairChip, type Chip } from '../ui/chip';
 import { needsFrame } from './frame-policy';
+import { flameMaterial, flameStep, flameTarget, glowTexture, shimmerMaterial } from './flame';
+import { boilerReadings, boilerReadingText, type BoilerReading } from '../ui/boiler-readings';
 import { QualityGovernor, QUALITY_LEVELS, type QualityLevel } from './quality';
 import { loopColor } from './zones';
 import { buildFanCoils, buildRadiators, tintEmissiveByVertexColor } from './emitter-rigs';
@@ -639,14 +641,32 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   // Hybrid: one Boiler label (supply and return lines, for the mapped sensors) off the boiler's lower-right corner, by
   // its pipe connections, so it never covers the casing. Minor: hidden on narrow cards.
   const boilerLines = { supply: !!cfg.entities.boiler_supply, ret: !!cfg.entities.boiler_return };
-  const boilerChip = parts.heatPump && boiler && (boilerLines.supply || boilerLines.ret) ? (() => {
+  // The boiler's own readings (modulation, flue, status, pellet / oil level): one minor chip each, only for mapped
+  // sensors, stacked in one label with the hybrid's Boiler label (off the boiler's corner); on a boiler source above it.
+  const readings = boiler ? boilerReadings(cfg) : [];
+  const hybridLabel = parts.heatPump && (boilerLines.supply || boilerLines.ret);
+  const boilerStack = boiler && (readings.length || hybridLabel) ? (() => {
+    const el = document.createElement('div');
+    el.className = 'chip-stack';
+    const o = new CSS2DObject(el);
+    // (a floor boiler's box would include its hidden hopper on an oil boiler: anchor over its flue instead)
+    o.position.copy(parts.heatPump ? wp(boiler, 'port_flow_out').add(v(BOILER_CHIP))
+      : parts.boilerModel === 'boiler_floor' ? wp(boiler, 'flue_top', 0.45) : above(boiler, 0.3));
+    scene.add(o);
+    return el;
+  })() : null;
+  const boilerChip = boilerStack && hybridLabel ? (() => {
     const c = makePairChip(document, t('en', 'chip.boiler'), 'minor', boilerLines);
     labelTexts.push({ el: c.label, key: 'chip.boiler' });
-    const o = new CSS2DObject(c.root);
-    o.position.copy(wp(boiler, 'port_flow_out').add(new THREE.Vector3(BOILER_CHIP[0], BOILER_CHIP[1], BOILER_CHIP[2])));
-    scene.add(o);
+    boilerStack.appendChild(c.root);
     return c;
   })() : null;
+  const readingChips = readings.map((r) => {
+    const c = makeChip(document, t('en', r.key), 'minor');
+    if (c.label) labelTexts.push({ el: c.label, key: r.key });
+    boilerStack!.appendChild(c.root);
+    return { role: r.role, chip: c };
+  });
   const chips = {
     // no outdoor unit on a boiler source: the outside temperature hangs over the garden
     outdoor: chip(odu ? above(odu) : v([PLACE.outdoor.pos[0], 0.9, PLACE.outdoor.pos[2]]), t('en', 'chip.outside'), '', 'chip.outside'),
@@ -686,6 +706,22 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
 
   // hydro unit's (monobloc: wall controller's) and boiler's displays (canvas texture on the UV-mapped `display` plane;
   // same aspect): a temperature and a status line.
+  /** Burner symbol on a wall boiler's display: a blue flame (gas) or a lightning bolt (electric), at `alpha`. */
+  function drawGlyph(g: CanvasRenderingContext2D, kind: 'flame' | 'bolt', alpha: number) {
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(222, 46);
+    if (kind === 'flame') {
+      g.fillStyle = '#3d8bff';
+      g.beginPath(); g.moveTo(0, -24); g.bezierCurveTo(15, -6, 17, 9, 0, 21); g.bezierCurveTo(-17, 9, -15, -6, 0, -24); g.fill();
+      g.fillStyle = '#a8d4ff';
+      g.beginPath(); g.moveTo(0, -3); g.bezierCurveTo(7, 5, 7, 13, 0, 17); g.bezierCurveTo(-7, 13, -7, 5, 0, -3); g.fill();
+    } else {
+      g.fillStyle = '#ffd34d';
+      g.beginPath(); g.moveTo(5, -24); g.lineTo(-12, 4); g.lineTo(-1, 4); g.lineTo(-5, 24); g.lineTo(12, -4); g.lineTo(1, -4); g.closePath(); g.fill();
+    }
+    g.restore();
+  }
   function screen(root: THREE.Object3D) {
     const canvas = document.createElement('canvas');
     canvas.width = 256; canvas.height = 96;
@@ -695,9 +731,9 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     (byName(root, 'display') as THREE.Mesh).material = mat;
     disposables.push(tex, mat);
     let sig = '';
-    return (temp: number | null, status: string) => {
+    return (temp: number | null, status: string, glyph?: { kind: 'flame' | 'bolt'; alpha: number }) => {
       const text = temp === null ? '--.-°' : `${temp.toFixed(1)}°`;
-      const next = `${text}|${status}`;
+      const next = `${text}|${status}|${glyph ? glyph.kind + glyph.alpha.toFixed(1) : ''}`;
       if (next === sig) return;
       sig = next;
       const g = canvas.getContext('2d')!;
@@ -706,17 +742,57 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       g.fillText(text, 16, 56);
       g.fillStyle = '#4f6a8a'; g.font = '600 18px system-ui, sans-serif';
       g.fillText(status, 16, 84);
+      if (glyph) drawGlyph(g, glyph.kind, glyph.alpha);
       tex.needsUpdate = true;
     };
   }
   const unitScreen = hydro ?? controller ? screen((hydro ?? controller)!) : null;
   const boilerScreen = boiler ? screen(boiler) : null;
+  // A wall boiler shows its burner on its display (pulsing while it burns, steady under reduced motion).
+  const glyph = boiler && parts.boilerModel === 'boiler_wall' ? (cfg.boiler?.fuel === 'electric' ? 'bolt' : 'flame') : null;
+  let glyphAlpha = 1;
   function drawDisplay(s: PlantState) {
     const lang = s.lang ?? 'en';
     unitScreen?.(s.temps.flow, screenLabel(s.mode, lang));
     const b = s.boiler;
-    boilerScreen?.(b?.supply ?? null, t(lang, b?.running === true ? 'screen.burnerOn' : b?.running === false ? 'screen.standby' : 'screen.noData'));
+    boilerScreen?.(b?.supply ?? null, t(lang, b?.running === true ? 'screen.burnerOn' : b?.running === false ? 'screen.standby' : 'screen.noData'),
+      glyph && b?.burnerOn === true ? { kind: glyph, alpha: glyphAlpha } : undefined);
   }
+
+  // --- burner on a floor boiler: the flame on the sight window, a halo around it, shimmer over the flue ---------
+  const burner = boiler && parts.boilerModel === 'boiler_floor' ? (() => {
+    const win = byName(boiler, 'sight_window') as THREE.Mesh;
+    const flameMat = flameMaterial(cfg.boiler?.fuel === 'pellet' ? 'pellet' : 'oil');
+    win.material = flameMat;
+    const glowTex = glowTexture(document);
+    const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff7a1e, transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false });
+    const halo = new THREE.Sprite(glowMat);
+    halo.scale.set(0.5, 0.42, 1);
+    halo.position.copy(win.getWorldPosition(new THREE.Vector3())).add(new THREE.Vector3(0, 0, 0.05));
+    scene.add(halo);
+    const shimmerMat = shimmerMaterial();
+    const shimmer = new THREE.Group();
+    const plane = new THREE.PlaneGeometry(0.32, 0.7);
+    for (const ry of [0, Math.PI / 2]) {
+      const m = new THREE.Mesh(plane, shimmerMat);
+      m.rotation.y = ry;
+      m.position.y = 0.36;
+      shimmer.add(m);
+    }
+    shimmer.position.copy(wp(boiler, 'flue_top'));
+    shimmer.visible = parts.flue;
+    scene.add(shimmer);
+    disposables.push(flameMat, glowTex, glowMat, shimmerMat, plane);
+    return { flameMat, glowMat, shimmerMat };
+  })() : null;
+  // the pellet column in the hopper's window, scaled to the level (hidden without a reading)
+  const hopperLevel = boiler && parts.hopper ? byName(boiler, 'hopper_level') : null;
+  let flameLevel = 0, flameTime = 0, glyphDrawn = 0;
+  /** A reading with no value greys its chip out. */
+  const readingMissing = (role: BoilerReading, b: NonNullable<PlantState['boiler']>) => ({
+    boiler_modulation: b.modulation, boiler_flue_temp: b.flueTemp, boiler_status: b.status, pellet_level: b.pelletLevel, oil_tank_level: b.oilTank,
+  })[role] == null;
 
   // --- state application (no rebuilds) --------------------------------------------------
   let state: PlantState | null = null;
@@ -758,6 +834,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
         : hasDirectTemp ? formatTemp(s.temps.direct, lang) : t(lang, s.directFlow ? 'chip.running' : 'chip.off');
       chips.directFlow.root.classList.toggle('off', s.directFlow !== true);
     }
+    if (reducedMotion) glyphAlpha = 1;
     drawDisplay(s);
     const temp = (c: Chip, v: number | null) => setChipValue(c, v, formatTemp(v, lang));
     temp(chips.outdoor, s.temps.outdoor);
@@ -766,6 +843,16 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (boilerChip) {
       const sup = s.boiler?.supply ?? null, ret = s.boiler?.ret ?? null;
       setPairChip(boilerChip, { value: sup, text: formatTemp(sup, lang) }, { value: ret, text: formatTemp(ret, lang) });
+    }
+    const b = s.boiler;
+    if (b) for (const r of readingChips) {
+      r.chip.value.textContent = boilerReadingText(r.role, b, lang);
+      r.chip.root.classList.toggle('off', readingMissing(r.role, b));
+    }
+    if (hopperLevel) {
+      const level = b?.pelletLevel ?? null;
+      hopperLevel.visible = level !== null;
+      if (level !== null) hopperLevel.scale.y = Math.max(0.001, level / 100);
     }
     if (chips.dhwTop) temp(chips.dhwTop, s.temps.dhwTop);
     if (chips.bufTop) temp(chips.bufTop, s.temps.bufTop);
@@ -820,8 +907,27 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
       if (waterDhw) paintWater(waterDhw, s.temps.dhwTop, s.temps.dhwBottom, 0.55);
       if (waterBuf) paintWater(waterBuf, s.temps.bufTop, s.temps.bufBottom, 0.5);
     }
+    // Burner: the flame eases to its target (reduced motion: straight there, no frames of its own); a wall boiler's
+    // display symbol pulses while it burns, redrawn at most 10 times a second.
+    const target = flameTarget(s?.boiler);
+    const step = flameStep(flameLevel, target, dt, moving);
+    flameLevel = step.level;
+    const flameAnimating = burner ? step.animating : glyph !== null && moving && target > 0;
+    if (flameAnimating) flameTime += dt;
+    if (burner) {
+      burner.flameMat.uniforms.uLevel.value = flameLevel;
+      burner.flameMat.uniforms.uTime.value = flameTime;
+      burner.shimmerMat.uniforms.uLevel.value = flameLevel;
+      burner.shimmerMat.uniforms.uTime.value = flameTime;
+      const flick = moving ? 0.75 + 0.25 * Math.sin(flameTime * 9) * Math.sin(flameTime * 5.3) : 1;
+      burner.glowMat.opacity = 0.9 * flameLevel * flick;
+    } else if (glyph && s && flameAnimating && flameTime - glyphDrawn >= 0.1) {
+      glyphDrawn = flameTime;
+      glyphAlpha = 0.8 + 0.2 * Math.sin(flameTime * Math.PI * 2);
+      drawDisplay(s);
+    }
     const controlsMoving = controls.update();
-    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, fansSpinning, dirty })) return;
+    if (!needsFrame({ anyFlow, fanSpeed, controlsMoving, fansSpinning, flameAnimating, dirty })) return;
     dirty = false;
     composer.render();
     labelRenderer.render(scene, camera);

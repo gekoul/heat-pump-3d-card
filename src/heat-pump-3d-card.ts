@@ -131,6 +131,7 @@ export class HeatPump3dCard extends LitElement {
     .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
     .stage .chip.pair b { display: block; } .stage .chip.pair b.hot { color: #ffb27a; } .stage .chip.pair b.cold { color: #8cc8ff; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
+    .stage .chip-stack { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
     /* Medium cards: the button row would reach the KPI row, so it moves to the bottom-right corner. */
     @container (max-width: 960px) {
       .view-actions { top: auto; bottom: 8px; right: 8px; max-width: calc(100% - 16px); }
