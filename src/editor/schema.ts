@@ -104,6 +104,11 @@ export const BOILER_FIELDS: TabSection[] = [{ title: en['f.boilerReadings'], tit
   ent('boiler_return', 'f.boiler_return', ['sensor']),
   ent('boiler_fuel_energy', 'f.boiler_fuel_energy', ['sensor']),
   ent('boiler_electricity', 'f.boiler_electricity', ['sensor']),
+  ent('boiler_modulation', 'f.boiler_modulation', ['sensor']),
+  ent('boiler_flue_temp', 'f.boiler_flue_temp', ['sensor']),
+  ent('boiler_status', 'f.boiler_status', ['sensor']),
+  ent('pellet_level', 'f.pellet_level', ['sensor']),
+  ent('oil_tank_level', 'f.oil_tank_level', ['sensor']),
 ] }];
 
 /** Live-alert settings, shown at the end of the Check tab. */
