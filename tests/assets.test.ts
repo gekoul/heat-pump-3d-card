@@ -63,7 +63,7 @@ describe('low-loss header model', () => {
 describe('wall-hung boiler model', () => {
   it('has_a_display_status_led_and_bottom_water_ports', () => {
     const m = JSON.parse(readFileSync(join(ASSETS, 'manifest.json'), 'utf8'));
-    expect(m.boiler_wall.nodes).toEqual(['boiler_wall', 'display', 'led_status', 'port_flow_out', 'port_return_in']);
+    expect(m.boiler_wall.nodes).toEqual(['boiler_wall', 'display', 'led_status', 'flue', 'port_flow_out', 'port_return_in']);
     expect(m.boiler_wall.stretch).toBeUndefined();
   });
 });
