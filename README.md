@@ -1,4 +1,4 @@
-# Heat Pump 3D Card
+# Heat Pump / Boiler Room 3D Card
 
 **English** | [Ελληνικά](./README.el.md)
 
