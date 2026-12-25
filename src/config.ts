@@ -52,6 +52,8 @@ export interface ThresholdRule { entity: string; above: number }
 
 /** Fuel of the boiler the heat pump is compared with (an electric boiler burns nothing to compare with). */
 export type Fuel = 'gas' | 'oil' | 'pellet';
+import { parseView, type CameraView } from './camera-view';
+
 /** Fuel of the plant's own boiler (source 'boiler' or 'hybrid'): sets its look, readings and fuel units. */
 export const BOILER_FUELS = ['gas', 'oil', 'pellet', 'electric'] as const;
 export type BoilerFuel = typeof BOILER_FUELS[number];
@@ -63,6 +65,8 @@ export interface HeatPumpCardConfig {
   overview?: boolean;
   /** Card language: 'auto' follows Home Assistant (and the card's language button). */
   language: 'auto' | 'en' | 'el';
+  /** Default 3D view for everyone; a view saved on a device wins there. Absent = the standard view. */
+  camera?: CameraView;
   preset: string;
   unit: { kind: 'split' | 'monobloc' };
   dhw: { litres: number; immersion: boolean; enabled: boolean };
@@ -233,6 +237,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     ...(boilerCurrency && /^[A-Z]{3}$/.test(boilerCurrency) ? { currency: boilerCurrency } : {}),
   };
   const al = obj(r.alerts);
+  const camera = parseView(r.camera);
 
   return {
     type: r.type,
@@ -240,6 +245,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     view: r.view === 'status' ? 'status' : 'plant',
     overview: r.overview === true,
     language: r.language === 'en' || r.language === 'el' ? r.language : 'auto',
+    ...(camera ? { camera } : {}),
     preset: typeof r.preset === 'string' ? r.preset : 'generic',
     unit: { kind: obj(r.unit).kind === 'monobloc' ? 'monobloc' : 'split' },
     dhw: {

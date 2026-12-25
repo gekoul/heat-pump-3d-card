@@ -63,7 +63,7 @@ export class Hp3dHud extends LitElement {
     /* Half a tablet and narrower: the sentence takes over the pill's dot and hint, bottom left beside the card's buttons. */
     @container (max-width: 760px) {
       .pill.said { display: none; }
-      .say, .say.below { left: 14px; top: auto; bottom: 8px; max-width: calc(100% - 305px); box-sizing: border-box; display: flex;
+      .say, .say.below { left: 14px; top: auto; bottom: 8px; max-width: calc(100% - 337px); box-sizing: border-box; display: flex;
         align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 14px; font-size: 13px; font-weight: 600;
         background: rgba(16, 20, 32, 0.8); border: 1px solid rgba(255, 255, 255, 0.14); }
       .say .long { display: none; }
@@ -77,7 +77,7 @@ export class Hp3dHud extends LitElement {
       .l { font-size: 9px; letter-spacing: 0.1em; margin-top: 5px; }
       .pill { right: auto; left: 14px; top: 64px; padding: 4px 10px 4px 8px; font-size: 11px; }
       .eng { top: 64px; max-height: calc(100% - 140px); }
-      .say, .say.below { max-width: calc(100% - 278px); padding: 3px 10px 3px 8px; font-size: 12px; }
+      .say, .say.below { max-width: calc(100% - 306px); padding: 3px 10px 3px 8px; font-size: 12px; }
     }
     /* Phones: no room beside the buttons, so the sentence sits above them. */
     @container (max-width: 460px) {

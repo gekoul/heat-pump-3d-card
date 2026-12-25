@@ -4,6 +4,7 @@ import { CARD_TAG, CARD_NAME, EDITOR_TAG, ENGINEER_KEY, HINT_TAG, HUD_TAG } from
 import type { HomeAssistant } from './types';
 import { validateConfig, type HeatPumpCardConfig, type HeatSource, type Separator } from './config';
 import { deriveState, deriveState as _derive, type PlantState } from './state/derive';
+import { clearView, loadView, saveView, viewKey, type CameraView } from './camera-view';
 import { createEngine, type Engine } from './scene/engine';
 import { formatCop, formatPower, formatStat, formatTemp, modeLabel } from './ui/format';
 import { localeOf, readStoredLanguage, resolveLanguage, storeLanguage, t, type Lang, type TKey } from './i18n';
@@ -27,7 +28,7 @@ const readEngineer = (): boolean => {
 
 export class HeatPump3dCard extends LitElement {
   static properties = { _showSchematic: { state: true }, _config: { state: true }, _error: { state: true }, _state: { state: true }, _engineer: { state: true },
-    _storedLang: { state: true } };
+    _storedLang: { state: true }, _atSaved: { state: true }, _note: { state: true } };
   private _state?: PlantState;
   private _engineer = readEngineer();
   /** The language button's per-browser choice. */
@@ -97,6 +98,13 @@ export class HeatPump3dCard extends LitElement {
     .view-actions { position: absolute; right: 16px; top: 56px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100% - 32px); }
     .view-button { border: 1px solid var(--divider-color, #bbb); background: var(--card-background-color, #fff);
       color: var(--primary-text-color, #222); border-radius: 6px; padding: 5px 8px; cursor: pointer; font: inherit; }
+    .save-view { display: inline-flex; align-items: center; gap: 5px; }
+    .save-view svg { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .save-view[aria-pressed="true"] svg { fill: currentColor; }
+    .view-note { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 4; box-sizing: border-box; width: max-content; max-width: 86%;
+      padding: 8px 14px; border-radius: 10px; background: rgba(16, 20, 32, 0.94); border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #f2f5fb; font: 13px/1.4 system-ui, sans-serif; text-align: center; pointer-events: none; }
+    .view-note:empty { visibility: hidden; padding: 0; border: 0; }
     .lang-button { min-width: 2.4em; font-weight: 600; letter-spacing: 0.04em; }
     .status-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
     .status-head .lang-button { flex: none; padding: 2px 7px; font-size: 0.75rem; }
@@ -132,6 +140,8 @@ export class HeatPump3dCard extends LitElement {
     .stage .chip.pair b { display: block; } .stage .chip.pair b.hot { color: #ffb27a; } .stage .chip.pair b.cold { color: #8cc8ff; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
     .stage .chip-stack { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 4px; max-width: 250px; pointer-events: none; }
+    /* The save button keeps its text only where it clears the status sentence (Greek is the longest). */
+    @container (max-width: 1100px) { .save-view span { display: none; } }
     /* Medium cards: the button row would reach the KPI row, so it moves to the bottom-right corner. */
     @container (max-width: 960px) {
       .view-actions { top: auto; bottom: 8px; right: 8px; max-width: calc(100% - 16px); }
@@ -275,12 +285,15 @@ export class HeatPump3dCard extends LitElement {
     try {
       const engine = await createEngine(host, this._config, {
         onContextLost: () => this._showFallback(this._t('err.contextLost'), gen),
+        view: this._homeView(),
+        onMoved: () => { this._atSaved = false; },
       });
       if (gen !== this._gen || !this.isConnected) {
         engine.dispose();
         return;
       }
       this._engine = engine;
+      this._atSaved = !!loadView(viewKey(this._config));
       engine.onPick((role) => this._onPick(role));
       if (this._hass) engine.apply(deriveState(this._config, this._hass, this.language));
     } catch (e) {
@@ -295,6 +308,41 @@ export class HeatPump3dCard extends LitElement {
     this._reset();
     this._error = message;
     this._retry = setTimeout(() => { this._error = undefined; }, 30000);
+  }
+
+  /** The picture shows the view saved on this device (the button then forgets it). */
+  private _atSaved = false;
+  private _note = '';
+  private _noteTimer?: ReturnType<typeof setTimeout>;
+
+  /** Where the 3D view starts and "Reset view" returns to: this device's saved view, else the YAML default. */
+  private _homeView(): CameraView | undefined {
+    return this._config && (loadView(viewKey(this._config)) ?? this._config.camera);
+  }
+
+  private _goHome(): void {
+    if (!this._engine || !this._config) return;
+    this._engine.resetView(this._homeView());
+    this._atSaved = !!loadView(viewKey(this._config));
+  }
+
+  private _toggleSavedView(): void {
+    if (!this._engine || !this._config) return;
+    const key = viewKey(this._config);
+    if (this._atSaved) {
+      clearView(key);
+      this._atSaved = false;
+      this._say(this._t('view.cleared'));
+    } else {
+      this._atSaved = saveView(key, this._engine.getView());
+      this._say(this._t(this._atSaved ? 'view.saved' : 'view.blocked'));
+    }
+  }
+
+  private _say(note: string): void {
+    this._note = note;
+    clearTimeout(this._noteTimer);
+    this._noteTimer = setTimeout(() => { this._note = ''; }, 4000);
   }
 
   private _setSchematic(show: boolean): void {
@@ -335,6 +383,14 @@ export class HeatPump3dCard extends LitElement {
       this._state = _derive(this._config, this._hass, next);
       this._engine?.apply(this._state);
     }
+  }
+
+  /** Saves the view on this device, or forgets it while it is showing; narrow cards show only the pin. */
+  private _saveViewButton() {
+    const label = this._t(this._atSaved ? 'btn.clearView' : 'btn.saveView');
+    return html`<button type="button" class="view-button save-view" title=${label} aria-label=${label} aria-pressed=${this._atSaved}
+      @click=${() => this._toggleSavedView()}><svg viewBox="0 0 24 24" aria-hidden="true"><path
+        d="M9 3h6l-1 6 4 4v2H6v-2l4-4zM12 15v6"/></svg><span>${this._t(this._atSaved ? 'btn.clearView.short' : 'btn.saveView.short')}</span></button>`;
   }
 
   /** The language button (shows the other language's code); hidden when the config fixes the language. */
@@ -605,9 +661,11 @@ export class HeatPump3dCard extends LitElement {
       <div class="stage ${this._engineer ? 'eng' : ''}">
         <${hudTag} .state=${this._state} .status=${this._config ? plainStatus(this._state, this._config, l) : undefined} .parts=${this._config ? plantParts(this._config) : undefined} .boilerRows=${this._config && this._state ? boilerRows(this._config, this._state, l) : undefined} ?engineer=${this._engineer} .lang=${l}></${hudTag}>
         ${this._setupHint()}
+        <div class="view-note" role="status">${this._note}</div>
         <div class="view-actions">
           <button type="button" class="view-button" title=${t(l, 'btn.resetView')} aria-label=${t(l, 'btn.resetView')}
-            @click=${() => this._engine?.resetView()}>${t(l, 'btn.resetView.short')}</button>
+            @click=${() => this._goHome()}>${t(l, 'btn.resetView.short')}</button>
+          ${this._saveViewButton()}
           <button type="button" class="view-button" title=${t(l, 'btn.show2d')} aria-label=${t(l, 'btn.show2d')}
             @click=${() => this._setSchematic(true)}>${t(l, 'btn.show2d.short')}</button>
           <button type="button" class="view-button" title=${t(l, 'btn.engineer')} aria-label=${t(l, 'btn.engineer')}

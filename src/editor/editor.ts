@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import type { HomeAssistant } from '../types';
 import { EDITOR_TAG } from '../identity';
+import { loadView, viewKey } from '../camera-view';
 import { helpKey } from './entity-help';
 import {
   BOILER_FUELS, CIRCUITS, defaultCircuit, HEAT_SOURCES, isSchematicTemplate, MAX_STATISTICS, MAX_ZONES, SEPARATORS,
@@ -50,7 +51,7 @@ function effectiveDefault(c: Raw, path: Path): unknown {
 export class HeatPump3dCardEditor extends LitElement {
   static properties = {
     hass: { attribute: false }, _config: { state: true }, _tab: { state: true }, _open: { state: true },
-    _wizardOpen: { state: true }, _wizardSkipped: { state: true }, _switched: { state: true },
+    _cameraNone: { state: true }, _wizardOpen: { state: true }, _wizardSkipped: { state: true }, _switched: { state: true },
   };
   /** The card was just switched from Buffered to Separated because a boiler source was picked (shows a note). */
   private _switched = false;
@@ -164,6 +165,26 @@ export class HeatPump3dCardEditor extends LitElement {
     .form-with-help .entity-help { margin-top: 6px; }
     .row.stat { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 6px 0; }
   `;
+
+  private _cameraNone = false;
+
+  /** Copies the view saved on this device into the card's YAML, where it becomes everyone's starting view. */
+  private _useSavedView(): void {
+    let saved;
+    try { saved = loadView(viewKey(validateConfig(this._config))); } catch { /* incomplete config: nothing saved for it */ }
+    this._cameraNone = !saved;
+    if (saved) this.updateConfig(['camera'], saved);
+  }
+
+  private _cameraField() {
+    return html`<div class="field camera-field">${this._t('ed.camera')}
+      <p class="hint">${this._t('ed.camera.hint')}</p>
+      <div><button type="button" class="camera-use" @click=${() => this._useSavedView()}>${this._t('ed.camera.use')}</button>
+      ${this._config.camera !== undefined ? html`<button type="button" class="camera-clear"
+        @click=${() => this.updateConfig(['camera'], undefined)}>${this._t('ed.camera.clear')}</button>` : nothing}</div>
+      ${this._cameraNone ? html`<p class="hint" role="status">${this._t('ed.camera.none')}</p>` : nothing}
+    </div>`;
+  }
 
   /** Greek upper-case headings drop their accents only when the element knows its language. */
   protected willUpdate(): void {
@@ -555,6 +576,7 @@ export class HeatPump3dCardEditor extends LitElement {
           @change=${(event: Event) => this.updateConfig(['overview'], (event.currentTarget as HTMLInputElement).checked)}>
         ${this._t('ed.overview')}
       </label>
+      ${view === 'plant' ? this._cameraField() : nothing}
       ${view === 'status'
         ? html`${this._quickSetup()}<details><summary>${this._t('ed.more')}</summary>${tabs}</details>`
         : tabs}`;

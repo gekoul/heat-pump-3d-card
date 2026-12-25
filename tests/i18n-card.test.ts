@@ -68,7 +68,8 @@ describe('card language', () => {
     expect(text).toContain('1,62');
     // short Greek button text beside the KPIs; the full phrase stays in title and aria-label
     const buttons = [...card.shadowRoot!.querySelectorAll('.view-actions button')].map((b) => [b.textContent!.trim(), b.getAttribute('title')]);
-    expect(buttons.slice(0, 3)).toEqual([['Επαναφορά', 'Επαναφορά προβολής'], ['2D', 'Προβολή 2D'], ['Μηχανικός', 'Προβολή μηχανικού']]);
+    expect(buttons.slice(0, 4)).toEqual([['Επαναφορά', 'Επαναφορά προβολής'], ['Αποθήκευση θέσης', 'Αποθήκευση της θέσης σε αυτή τη συσκευή'],
+      ['2D', 'Προβολή 2D'], ['Μηχανικός', 'Προβολή μηχανικού']]);
     expect(card.shadowRoot!.querySelector('ha-card')?.getAttribute('lang')).toBe('el');
   });
 
