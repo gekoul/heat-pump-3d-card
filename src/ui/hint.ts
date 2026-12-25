@@ -22,6 +22,9 @@ export class Hp3dHint extends LitElement {
       padding: 8px 10px; border-radius: 8px; background: rgba(10, 14, 24, 0.94); border: 1px solid rgba(255, 255, 255, 0.12);
       color: #e9eef8; font: 400 12px/1.45 system-ui, sans-serif; white-space: normal; text-align: left; }
     :host(.end) .tip { left: auto; right: 0; }
+    /* Positioned against the status line, not the button, so it starts at the line's left edge and stays inside the card. */
+    :host(.up) { position: static; }
+    :host(.up) .tip { top: auto; bottom: calc(100% + 6px); }
   `;
 
   private readonly _onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') this.open = false; };

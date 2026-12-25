@@ -27,7 +27,7 @@ import { PIPE_R_ZONE, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLan
 import { hiddenBoilerNodes, plantParts, primaryFlowOn } from './plant';
 import { INDOOR_CHIPS, behindRoute, boilerRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
   directTeeX, type Part, type PipeEnd } from './primary-routes';
-import { cameraView, framedDistance } from './framing';
+import { cameraView, framedDistance, sceneDrop } from './framing';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
 import { loadModel, requireNode } from './assets';
@@ -963,7 +963,8 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     composer.setSize(w, h);   // sizes every pass (incl. bloom) in device pixels
     labelRenderer.setSize(w, h);
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    // Shifts the projection, not the camera: orbit, zoom and "reset view" keep working around the same target.
+    camera.setViewOffset(w, h, 0, -sceneDrop(w) * h, w, h);
     if (w !== lastW || h !== lastH) {
       lastW = w; lastH = h;
       const fit = framedDistance(w / h, { outdoor: parts.heatPump });

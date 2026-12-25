@@ -127,7 +127,7 @@ export class HeatPump3dCard extends LitElement {
     .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; overflow: hidden; container-type: inline-size; }
     .stage .chip { padding: 4px 9px; border-radius: 9px; background: rgba(12, 16, 26, 0.62); border: 1px solid rgba(255, 255, 255, 0.08);
       color: #f2f5fb; font: 600 12px system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
-    .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7f8aa3; font-weight: 500; }
+    .stage .chip span { display: block; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #c3cce0; font-weight: 500; }
     .stage .chip.hot { color: #ffb27a; } .stage .chip.cold { color: #8cc8ff; } .stage .chip.off { opacity: 0.45; }
     .stage .chip.pair b { display: block; } .stage .chip.pair b.hot { color: #ffb27a; } .stage .chip.pair b.cold { color: #8cc8ff; }
     .stage .chip.engonly { display: none; } .stage.eng .chip.engonly { display: block; }
@@ -135,6 +135,13 @@ export class HeatPump3dCard extends LitElement {
     /* Medium cards: the button row would reach the KPI row, so it moves to the bottom-right corner. */
     @container (max-width: 960px) {
       .view-actions { top: auto; bottom: 8px; right: 8px; max-width: calc(100% - 16px); }
+    }
+    /* Half a tablet and narrower: chips would cover each other, so only the main ones stay, without their names. */
+    @container (max-width: 760px) {
+      .stage .chip span { display: none; }
+      .stage .chip.minor { display: none; }
+      .view-actions .view-button { padding: 4px 7px; font-size: 12px; }
+      .stage .setup { bottom: 62px; box-sizing: border-box; width: max-content; }
     }
     /* Narrow cards (phones): value-only chips, no secondary chips, and the button row wrapped below the KPIs. */
     @container (max-width: 520px) {
@@ -145,6 +152,8 @@ export class HeatPump3dCard extends LitElement {
       .view-actions .view-button { padding: 3px 7px; font-size: 11px; }
       .view-actions .lang-button { padding: 3px 5px; min-width: 0; }
     }
+    /* Phones: the status sentence sits above the buttons, so the setup message goes above both. */
+    @container (max-width: 460px) { .stage .setup { bottom: 76px; } }
     .setup { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; max-width: 80%;
       padding: 10px 16px; border-radius: 12px; background: rgba(16, 20, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.12);
       color: #e9eef8; font: 13px/1.4 system-ui, sans-serif; text-align: center; }

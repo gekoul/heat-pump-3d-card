@@ -67,6 +67,24 @@ describe('phone layout', () => {
   });
 });
 
+describe('half-width tablet layout', () => {
+  const half = (css: string) => {
+    const from = css.indexOf('@container (max-width: 760px)');
+    expect(from).toBeGreaterThan(-1);
+    return css.slice(from, css.indexOf('@container (max-width: 520px)'));
+  };
+  it('hides_secondary_chips_and_chip_names', () => {
+    const q = half(cssOf((HeatPump3dCard as unknown as { styles: unknown }).styles));
+    expect(q).toMatch(/\.chip span\s*\{\s*display:\s*none/);
+    expect(q).toMatch(/\.chip\.minor\s*\{\s*display:\s*none/);
+  });
+  it('shows_one_status_line_at_the_bottom_instead_of_the_pill', () => {
+    const q = half(cssOf((Hp3dHud as unknown as { styles: unknown }).styles));
+    expect(q).toMatch(/\.pill\.said\s*\{\s*display:\s*none/);
+    expect(q).toMatch(/\.say, \.say\.below\s*\{[^}]*top:\s*auto[^}]*bottom:\s*8px/);
+  });
+});
+
 describe('medium layout', () => {
   it('moves_the_button_row_off_the_kpi_row_on_medium_cards', () => {
     const css = cssOf((HeatPump3dCard as unknown as { styles: unknown }).styles);

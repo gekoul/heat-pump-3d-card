@@ -39,6 +39,14 @@ export function cameraView(outdoor: boolean): { pos: V3; target: V3 } {
   return { pos: shift(CAMERA.pos), target: shift(CAMERA.target) };
 }
 
+/** Cards up to this width (px) get the full drop; from DROP_NONE on the headline numbers clear the wall by themselves. */
+const DROP_FULL = 760, DROP_NONE = 1100, DROP = 0.13;
+
+/** How far (fraction of the card's height) the picture moves down so the back wall clears the headline numbers. */
+export function sceneDrop(width: number): number {
+  return DROP * Math.min(1, Math.max(0, (DROP_NONE - width) / (DROP_NONE - DROP_FULL)));
+}
+
 const BASE = new Vector3(...CAMERA.pos).distanceTo(new Vector3(...CAMERA.target));
 const MIN_ASPECT = 0.2;
 /** The house view may come closer than the default, but not so close that the walls fill the frame vertically. */
