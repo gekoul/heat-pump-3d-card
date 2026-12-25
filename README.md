@@ -247,6 +247,31 @@ Select **Show 2D** on a 3D card for a live schematic. Use **Show 3D** to return,
 
 Open **Equipment details** to inspect mapped readings and open their native Home Assistant entity dialogs. Add a **Target supply temperature** sensor in the **Heat pump** tab to see the target alongside actual supply and return readings.
 
+## Move the picture and save the view
+
+- **Turn:** drag with one finger or the left mouse button.
+- **Zoom:** pinch, or use the mouse wheel.
+- **Move:** drag with two fingers or the right mouse button. Drag down to lower the model, away from the headline numbers.
+
+Select **Save view** (a pin on narrower cards) to keep the view on this device. The card then opens there, also after a refresh, and **Reset view** returns there. While the saved view is showing, the pin is filled and the same button forgets it. Each device, dashboard page and plant layout keeps its own view.
+
+To give everyone the same starting view, open the visual editor on a device with a saved view and select **Use the view saved on this device** under **Default 3D view**. You can also write it in YAML. A view saved on a device wins on that device.
+
+```yaml
+camera:
+  y: 1        # model lower in the picture
+  zoom: 1.2   # a little closer
+```
+
+| Key | Range (default) | Meaning |
+| --- | --- | --- |
+| `turn` | -180 to 180 (0) | Degrees around the house |
+| `tilt` | -90 to 90 (0) | Degrees; positive looks from higher up. Stops before straight above and floor level |
+| `zoom` | 0.5 to 4 (1) | 2 is twice as close; the camera stops before it enters the model |
+| `x` | -4 to 4 (0) | Metres; positive moves the model left |
+| `y` | -3 to 3 (0) | Metres; positive moves the model down |
+| `z` | -3 to 3 (0) | Metres; positive moves the model away from you |
+
 ## Overview and history
 
 New cards include **Overview**. On an existing card, enable **Show Overview and 24-hour history** in the visual editor or set `overview: true` in YAML. The panel reuses your configured mode, supply and return water, outdoor temperature, electrical input, and hot-water cylinder entities. Map a daily electricity counter under **Efficiency** to see electricity today, even without a heat meter.

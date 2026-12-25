@@ -27,6 +27,7 @@ import { PIPE_R_ZONE, circuitFlowOn, directFlowRoute, directReturnRoute, zoneLan
 import { hiddenBoilerNodes, plantParts, primaryFlowOn } from './plant';
 import { INDOOR_CHIPS, behindRoute, boilerRoute, distributionPorts, monoblocFlowRoute, monoblocReturnRoute, primaryPipeSpecs,
   directTeeX, type Part, type PipeEnd } from './primary-routes';
+import { POLAR, poseOf, readPose, withinPan, type CameraView } from '../camera-view';
 import { cameraView, framedDistance, sceneDrop } from './framing';
 import { routePipe, type Axis } from './pipes';
 import { layerColors, tankHeightForLitres } from './tanks';
@@ -193,9 +194,23 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   };
   motionQuery?.addEventListener('change', onMotionChange);
   disposables.push({ dispose: () => motionQuery?.removeEventListener('change', onMotionChange) });
-  controls.enablePan = false;
+  // Two fingers or a right-drag move the picture; frame() keeps it within reach of the standard view.
+  controls.enablePan = true;
   controls.minDistance = 6; controls.maxDistance = 20;
-  controls.minPolarAngle = 0.45; controls.maxPolarAngle = 1.32;
+  controls.minPolarAngle = POLAR.min; controls.maxPolarAngle = POLAR.max;
+  // Until the user moves the picture a resize restores this view exactly; afterwards it keeps their zoom ratio.
+  let chosen: CameraView | undefined = opts.view;
+  let touched = false, moved = false;
+  controls.addEventListener('start', () => { touched = true; });
+  controls.addEventListener('change', () => {
+    dirty = true;
+    const at = controls.target;
+    const back = new THREE.Vector3(...withinPan([at.x, at.y, at.z], view.target)).sub(at);
+    if (back.lengthSq()) { at.add(back); camera.position.add(back); }
+    if (!touched) return;
+    moved = true;
+    opts.onMoved?.();
+  });
 
   scene.add(new THREE.HemisphereLight(0x9fb6ff, 0x20160f, 0.3));
   const key = new THREE.DirectionalLight(0xfff1e0, 1.35);
@@ -957,6 +972,20 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   let fitDist = new THREE.Vector3(...view.pos).distanceTo(new THREE.Vector3(...view.target));
   let lastW = 0, lastH = 0;
   const offset = new THREE.Vector3();
+  function showView(next: CameraView | undefined) {
+    // Without damping, update() also drops what is left of the last gesture.
+    const damping = controls.enableDamping;
+    touched = moved = false;
+    chosen = next;
+    controls.enableDamping = false;
+    controls.update();
+    const pose = poseOf(next, view, fitDist);
+    controls.target.set(...pose.target);
+    camera.position.set(...pose.pos);
+    controls.update();
+    controls.enableDamping = damping;
+    dirty = true;
+  }
   function resize() {
     const { w, h } = size();
     renderer.setSize(w, h, false);
@@ -968,10 +997,13 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (w !== lastW || h !== lastH) {
       lastW = w; lastH = h;
       const fit = framedDistance(w / h, { outdoor: parts.heatPump });
-      if (Math.abs(fit - fitDist) > 1e-6) {
+      if (Math.abs(fit - fitDist) > 1e-6) controls.maxDistance = Math.max(20, fit * 1.5);
+      if (!moved) {
+        fitDist = fit;
+        showView(chosen);
+      } else if (Math.abs(fit - fitDist) > 1e-6) {
         offset.copy(camera.position).sub(controls.target).multiplyScalar(fit / fitDist);
         camera.position.copy(controls.target).add(offset);
-        controls.maxDistance = Math.max(20, fit * 1.5);
         fitDist = fit;
       }
     }
@@ -990,8 +1022,14 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   let pickCb: ((role: string) => void) | null = null;
   const ray = new THREE.Raycaster();
   const down = new THREE.Vector2();
-  const onDown = (e: PointerEvent) => { down.set(e.clientX, e.clientY); };
+  // Two fingers move or zoom the picture: neither of them is a tap, even when one stays still.
+  let fingers = false;
+  const onDown = (e: PointerEvent) => {
+    fingers = !e.isPrimary;
+    if (e.isPrimary) down.set(e.clientX, e.clientY);
+  };
   const onUp = (e: PointerEvent) => {
+    if (fingers || e.button !== 0) return;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || !pickCb) return;
     const r = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
@@ -1009,16 +1047,12 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
   return {
     apply,
     onPick(cb) { pickCb = cb; },
-    resetView() {
-      const damping = controls.enableDamping;
-      controls.enableDamping = false;
-      controls.update();
-      controls.target.set(...view.target);
-      offset.set(...view.pos).sub(controls.target).setLength(fitDist);
-      camera.position.copy(controls.target).add(offset);
-      controls.update();
-      controls.enableDamping = damping;
-      dirty = true;
+    resetView: showView,
+    getView() {
+      const at = controls.target, from = camera.position;
+      chosen = readPose({ pos: [from.x, from.y, from.z], target: [at.x, at.y, at.z] }, view, fitDist);
+      touched = moved = false;   // the view a resize restores from now on
+      return chosen;
     },
     dispose() {
       if (!running) return;

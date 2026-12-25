@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0-beta.1
+
+Move the 3D picture and keep the view you like.
+
+- **Move the picture.** Drag with two fingers on a tablet or phone, or with the right mouse button. For example, drag down to bring the model away from the headline numbers. Turning and zooming work as before.
+- **Save the view.** The new **Save view** button (a pin on narrower cards) keeps the angle, zoom and position on this device. The card opens there after a refresh, and **Reset view** returns there. Select the button again to forget the saved view.
+- **Same starting view for everyone (optional).** In the visual editor, **Default 3D view** copies the view saved on your device into the card. It can also be written in YAML under `camera:`. A view saved on a device wins on that device.
+- **Pinching no longer opens a sensor's history by accident.**
+
+Nothing to change in your configuration: without a saved view the card looks as before.
+
 ## 1.0.1
 
 Easier to read on tablets and in narrow dashboard columns.
