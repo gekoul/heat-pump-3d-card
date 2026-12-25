@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0-beta.1
+## 1.1.0
 
 Move the 3D picture and keep the view you like.
 

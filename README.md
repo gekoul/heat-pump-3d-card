@@ -345,7 +345,7 @@ alerts:
 
 ## Beta versions
 
-New features first ship as betas: GitHub pre-releases named like `v1.1.0-beta.1`. HACS installs the latest stable release unless you ask for another. To try a beta, open the card in HACS, select **Download** (or **Redownload**), and pick the beta under **Need a different version?**. The stable release follows when the beta has settled.
+Larger changes may first ship as betas: GitHub pre-releases named like `v1.0.0-beta.1`. HACS installs the latest stable release unless you ask for another. To try a beta, open the card in HACS, select **Download** (or **Redownload**), and pick the beta under **Need a different version?**. The stable release follows when the beta has settled.
 
 ## License
 
