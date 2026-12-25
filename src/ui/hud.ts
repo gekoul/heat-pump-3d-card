@@ -33,22 +33,22 @@ export class Hp3dHud extends LitElement {
     :host { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #e9eef8;
       font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, system-ui, sans-serif)); }
     .top { position: absolute; left: 22px; top: 16px; display: flex; gap: 32px; }
-    .n { font-weight: 200; font-size: clamp(26px, 4.2vw, 44px); letter-spacing: -0.02em; line-height: 1; }
-    .n small { font-size: 0.4em; font-weight: 300; color: #9aa6bf; margin-left: 3px; }
+    .n { font-weight: 400; font-size: clamp(26px, 4.2vw, 44px); letter-spacing: -0.02em; line-height: 1; }
+    .n small { font-size: 0.4em; font-weight: 400; color: #dfe6f5; margin-left: 3px; }
     .heat .n { color: #ffb27a; }
-    .l { font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: #7f8aa3; margin-top: 7px; }
+    .l { font-size: 10.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #dfe6f5; margin-top: 7px; }
     .pill { position: absolute; right: 20px; top: 18px; display: flex; align-items: center; gap: 9px; padding: 7px 14px 7px 11px;
       border-radius: 999px; background: rgba(16, 20, 32, 0.6); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08);
       font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; }
-    .pill i { width: 8px; height: 8px; border-radius: 50%; background: #ff8a3d; box-shadow: 0 0 10px #ff8a3d; }
-    .pill.idle i, .pill.unknown i { background: #5d6678; box-shadow: none; }
-    .pill.cooling i { background: #3fa9ff; box-shadow: 0 0 10px #3fa9ff; }
+    .pill i, .say i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ff8a3d; box-shadow: 0 0 10px #ff8a3d; }
+    .idle i, .unknown i { background: #5d6678; box-shadow: none; }
+    .cooling i { background: #3fa9ff; box-shadow: 0 0 10px #3fa9ff; }
     .pill { pointer-events: auto; }
     .say { position: absolute; left: 22px; top: 16px; margin: 0; max-width: calc(100% - 240px); font-size: 13.5px; line-height: 1.35;
-      color: #c9d3e6; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
+      color: #e9eef8; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
     .say.below { top: 82px; }
     .say.tone-warn { color: #ffcf8a; }
-    .say .short { display: none; }
+    .say .short, .say i, .say .up { display: none; }
     .eng { position: absolute; right: 16px; top: 98px; max-height: calc(100% - 110px); overflow: auto; pointer-events: auto; width: min(320px, 42%); padding: 12px 14px; border-radius: 12px;
       background: rgba(10, 14, 24, 0.72); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08);
       font: 11.5px/1.55 Consolas, ui-monospace, monospace; color: #b9c7e4; }
@@ -60,24 +60,35 @@ export class Hp3dHud extends LitElement {
     @container (max-width: 960px) {
       .eng { max-height: calc(100% - 150px); }
     }
-    /* Narrow cards: smaller KPIs on one line; the mode pill drops below them (the card puts its buttons under the pill). */
+    /* Half a tablet and narrower: the sentence takes over the pill's dot and hint, bottom left beside the card's buttons. */
+    @container (max-width: 760px) {
+      .pill.said { display: none; }
+      .say, .say.below { left: 14px; top: auto; bottom: 8px; max-width: calc(100% - 305px); box-sizing: border-box; display: flex;
+        align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 14px; font-size: 13px; font-weight: 600;
+        background: rgba(16, 20, 32, 0.8); border: 1px solid rgba(255, 255, 255, 0.14); }
+      .say .long { display: none; }
+      .say .short { display: inline; }
+      .say i, .say .up { display: inline-block; }
+    }
+    /* Narrow cards: smaller KPIs on one line; without a sentence the mode pill drops below them. */
     @container (max-width: 520px) {
       .top { left: 14px; top: 12px; gap: 16px; }
       .n { font-size: 24px; }
       .l { font-size: 9px; letter-spacing: 0.1em; margin-top: 5px; }
       .pill { right: auto; left: 14px; top: 64px; padding: 4px 10px 4px 8px; font-size: 11px; }
-      .eng { top: 122px; max-height: calc(100% - 172px); }
-      /* Over the small scene: a soft backing keeps it readable above the 3D labels. */
-      .say, .say.below { left: 14px; top: 96px; max-width: calc(100% - 28px); font-size: 11.5px; z-index: 1;
-        padding: 2px 8px; border-radius: 8px; background: rgba(10, 14, 24, 0.72); }
-      .say .long { display: none; }
-      .say .short { display: inline; }
+      .eng { top: 64px; max-height: calc(100% - 140px); }
+      .say, .say.below { max-width: calc(100% - 278px); padding: 3px 10px 3px 8px; font-size: 12px; }
+    }
+    /* Phones: no room beside the buttons, so the sentence sits above them. */
+    @container (max-width: 460px) {
+      .eng { max-height: calc(100% - 172px); }
+      .say, .say.below { bottom: 42px; max-width: calc(100% - 28px); }
     }
   `;
 
-  /** ⓘ beside a label; `end` opens the explanation leftwards (for labels near the card's right edge). */
-  private _hint(topic: HintTopic, end = false) {
-    return staticHtml`<${hintTag} class=${end ? 'end' : ''} .topic=${topic} .lang=${this.lang}></${hintTag}>`;
+  /** ⓘ beside a label; `end` opens the explanation leftwards (near the card's right edge), `up` above (near its bottom). */
+  private _hint(topic: HintTopic, place: '' | 'end' | 'up' = '') {
+    return staticHtml`<${hintTag} class=${place} .topic=${topic} .lang=${this.lang}></${hintTag}>`;
   }
 
   render() {
@@ -102,9 +113,10 @@ export class Hp3dHud extends LitElement {
         ${show.cop ? html`<div><div class="n">${formatCop(s.kpi.cop, l)}</div><div class="l">${tr(s.kpi.cop !== null && s.kpi.copReported ? 'kpi.reportedCop' : 'kpi.heatingCop')}${this._hint('cop')}</div></div>` : nothing}
         ${show.power ? html`<div><div class="n">${formatPower(s.kpi.powerKw, l)}</div><div class="l">${tr('kpi.electricityIn')}</div></div>` : nothing}
       </div>` : nothing}
-      ${this.status ? html`<p class="say tone-${this.status.tone} ${b || show.heat || show.cop || show.power ? 'below' : ''}">
-        <span class="long">${this.status.text}</span><span class="short">${this.status.short}</span></p>` : nothing}
-      <div class="pill ${s.mode}"><i></i>${modeLabel(s.mode, l)}${s.mode === 'defrost' ? this._hint('defrost', true) : nothing}</div>
+      ${this.status ? html`<p class="say ${this.status.tone === 'active' && s.mode !== 'cooling' ? '' : s.mode} tone-${this.status.tone} ${b || show.heat || show.cop || show.power ? 'below' : ''}">
+        <i></i><span class="long">${this.status.text}</span><span class="short">${this.status.short}</span>${s.mode === 'defrost'
+          ? this._hint('defrost', 'up') : nothing}</p>` : nothing}
+      <div class="pill ${s.mode} ${this.status ? 'said' : ''}"><i></i>${modeLabel(s.mode, l)}${s.mode === 'defrost' ? this._hint('defrost', 'end') : nothing}</div>
       ${this.engineer ? html`<div class="eng">
         <div class="sec">${tr('eng.energy')}</div>
         <div class="row"><b>${tr('kpi.electricityIn')}</b><span>${formatPower(s.kpi.powerKw, l)} · ${s.reasons.power ?? ''}</span></div>

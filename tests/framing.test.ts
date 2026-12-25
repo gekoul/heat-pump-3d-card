@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { FRAME_POINTS, FRAME_MARGIN, HOUSE_POINTS, cameraView, framedDistance } from '../src/scene/framing';
+import { FRAME_POINTS, FRAME_MARGIN, HOUSE_POINTS, cameraView, framedDistance, sceneDrop } from '../src/scene/framing';
 import { CAMERA } from '../src/scene/layout-t1';
 
 const baseDistance = new Vector3(...CAMERA.pos).distanceTo(new Vector3(...CAMERA.target));
@@ -53,6 +53,14 @@ describe('aspect-aware framing', () => {
       for (const p of HOUSE_POINTS) expect(Math.abs(new Vector3(...p).project(cam).x)).toBeLessThanOrEqual(1 - FRAME_MARGIN + 1e-6);
     }
     expect(cameraView(true)).toEqual({ pos: CAMERA.pos, target: CAMERA.target });
+  });
+  it('narrow_cards_drop_the_scene_below_the_headline_numbers', () => {
+    expect(sceneDrop(500)).toBeCloseTo(0.13, 6);
+    expect(sceneDrop(760)).toBeCloseTo(0.13, 6);
+    expect(sceneDrop(930)).toBeCloseTo(0.065, 6);
+    expect(sceneDrop(1100)).toBe(0);
+    expect(sceneDrop(1280)).toBe(0);
+    expect(sceneDrop(0)).toBeCloseTo(0.13, 6);
   });
   it('degenerate_aspect_is_safe', () => {
     expect(Number.isFinite(framedDistance(0))).toBe(true);
