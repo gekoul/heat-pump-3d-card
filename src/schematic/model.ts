@@ -75,14 +75,14 @@ export function buildModel(cfg: HeatPumpCardConfig, state: PlantState | undefine
   const s = state ?? NO_FLOW;
   const temps = state?.temps;
   const boiler = state?.boiler;
-  const temp = (v: number | null | undefined) => (v == null ? '—' : formatTemp(v, lang));
+  const temp = (v: number | null | undefined) => (v == null ? '—' : formatTemp(v, lang, cfg.temperature_unit));
   const dash = (text: string) => (text === t(lang, 'common.noData') ? '—' : text);
   const zones = cfg.zones.map((z, index): SchematicZone => {
     const live = state?.zones[index];
     return {
       index, type: z.type, circuit: parts.ports[index].manifold,
       name: z.name.trim() || t(lang, 'common.zone', { n: index + 1 }),
-      value: live ? dash(zoneChipText(z, live, lang)) : '—',
+      value: live ? dash(zoneChipText(z, live, lang, cfg.temperature_unit)) : '—',
       flowing: live?.flowing === true,
       active: zoneChipActive(live),
       fanOn: z.type === 'fan_coil' && (live?.fan ?? 0) > 0,
@@ -97,7 +97,7 @@ export function buildModel(cfg: HeatPumpCardConfig, state: PlantState | undefine
     ...(cfg.entities.boiler_return ? [{ id: 'boiler_return', label: t(lang, 'chip.return'), value: temp(boiler?.ret), tone: 'cold' as const }] : []),
   ];
   const readings = !parts.boiler ? [] : boilerReadings(cfg).map((r): SchematicReading => ({
-    id: r.role, label: t(lang, r.key), value: boiler ? dash(boilerReadingText(r.role, boiler, lang)) : '—', tone: 'plain' }));
+    id: r.role, label: t(lang, r.key), value: boiler ? dash(boilerReadingText(r.role, boiler, lang, cfg.temperature_unit)) : '—', tone: 'plain' }));
 
   return {
     parts, zones, on,

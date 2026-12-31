@@ -1,5 +1,5 @@
 /** The boiler's fuel-specific readings and fuel use as display rows: only for mapped sensors, in the fuel's own units. */
-import type { BoilerFuel, HeatPumpCardConfig } from '../config';
+import type { BoilerFuel, HeatPumpCardConfig, TemperatureUnit } from '../config';
 import type { PlantState } from '../state/derive';
 import type { FuelUse } from '../state/fuel';
 import { localeOf, t, type Lang, type TKey } from '../i18n';
@@ -35,12 +35,12 @@ export function boilerReadings(cfg: Pick<HeatPumpCardConfig, 'entities' | 'boile
 }
 
 /** One reading's display text ("no data" when it can't be read). */
-export function boilerReadingText(role: BoilerReading, b: NonNullable<PlantState['boiler']>, lang: Lang): string {
+export function boilerReadingText(role: BoilerReading, b: NonNullable<PlantState['boiler']>, lang: Lang, unit: TemperatureUnit = 'C'): string {
   const noData = t(lang, 'common.noData');
   const pct = (v: number | null) => formatStat(v, '%', null, lang);
   switch (role) {
     case 'boiler_modulation': return pct(b.modulation);
-    case 'boiler_flue_temp': return formatTemp(b.flueTemp, lang);
+    case 'boiler_flue_temp': return formatTemp(b.flueTemp, lang, unit);
     case 'boiler_status': return b.status ?? noData;
     case 'pellet_level': return pct(b.pelletLevel);
     case 'oil_tank_level': return b.oilTank ? formatStat(b.oilTank.value, b.oilTank.unit, null, lang) : noData;
@@ -53,7 +53,7 @@ export function boilerRows(cfg: HeatPumpCardConfig, s: PlantState, lang: Lang): 
   if (!b) return [];
   const rows: (BoilerRow | null)[] = [
     ...boilerReadings({ entities: cfg.entities, boiler: { ...cfg.boiler, fuel: b.fuel } })
-      .map((r) => ({ title: t(lang, r.key), entity: r.entity, value: boilerReadingText(r.role, b, lang) })),
+      .map((r) => ({ title: t(lang, r.key), entity: r.entity, value: boilerReadingText(r.role, b, lang, cfg.temperature_unit) })),
     ...(s.efficiency?.fuel ?? []).map((u) => ({
       title: `${t(lang, `fuelUse.${b.fuel}`)} · ${t(lang, `period.${u.period}`)}`,
       entity: cfg.efficiency.periods[u.period]?.fuel ?? '',

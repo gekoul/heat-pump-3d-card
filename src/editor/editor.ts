@@ -562,6 +562,10 @@ export class HeatPump3dCardEditor extends LitElement {
         ${this._segment(['status', 'plant'] as const, this._labels(['status', 'plant'] as const, 'ed.view.'), view,
           (next) => this.updateConfig(['view'], next))}
       </div>
+      <div class="field temperature-unit">${this._t('ed.temperatureUnit')}
+        ${this._segment(['C', 'F'] as const, { C: '°C', F: '°F' }, this._config.temperature_unit === 'F' ? 'F' : 'C',
+          (next) => this.updateConfig(['temperature_unit'], next))}
+      </div>
       <label class="field language">${this._t('ed.language')}
         <select .value=${language} @change=${(e: Event) => {
           const v = (e.target as HTMLSelectElement).value;

@@ -438,7 +438,7 @@ export class HeatPump3dCard extends LitElement {
               : primary && s?.diverter == null ? 'sch.routeUnknown' : 'sch.noRoute')}</span>
             ${route === 'heating' && cfg.zones.length ? html`<ul class="emitters">
               ${cfg.zones.map((zone, i) => html`<li>${zone.name || tr('common.zone', { n: i + 1 })}
-                ${s?.zones[i] ? html`<span> · ${s.zones[i].label}${s.zones[i].temp !== null ? ' · ' + formatTemp(s.zones[i].temp, l) : ''}</span>` : nothing}
+                ${s?.zones[i] ? html`<span> · ${s.zones[i].label}${s.zones[i].temp !== null ? ' · ' + formatTemp(s.zones[i].temp, l, cfg.temperature_unit) : ''}</span>` : nothing}
               </li>`)}
             </ul>` : nothing}
           </li>`;
@@ -501,15 +501,15 @@ export class HeatPump3dCard extends LitElement {
           <span>${tr(cfg.source === 'boiler' ? 'sch.boilerSide' : 'sch.hpSide')} · ${sourcePath('heating')}</span>
           ${cfg.source === 'hybrid' ? html`<span>${tr('sch.parallelBoiler')} · ${activity(boiler?.running)} · ${label(boiler?.pump)}</span>` : nothing}
           ${this._separatorDiagram(cfg.separator, cfg.source)}
-          ${cfg.separator !== 'header' && s?.temps.bufTop != null ? html`<span>${tr('sch.topProbe')} · ${formatTemp(s.temps.bufTop, l)}</span>` : nothing}
-          ${cfg.separator !== 'header' && s?.temps.bufBottom != null ? html`<span>${tr('sch.bottomProbe')} · ${formatTemp(s.temps.bufBottom, l)}</span>` : nothing}
+          ${cfg.separator !== 'header' && s?.temps.bufTop != null ? html`<span>${tr('sch.topProbe')} · ${formatTemp(s.temps.bufTop, l, cfg.temperature_unit)}</span>` : nothing}
+          ${cfg.separator !== 'header' && s?.temps.bufBottom != null ? html`<span>${tr('sch.bottomProbe')} · ${formatTemp(s.temps.bufBottom, l, cfg.temperature_unit)}</span>` : nothing}
           <div class="pipe-link">${tr('sch.separateLink')}</div>
           <ul class="branches">
             ${circuits.map(({ id, name, flow }) => html`<li class="pipe-node" ?data-active=${flow === true}>
               <strong>${name}</strong><span>${label(flow)}</span>
               ${cfg.zones.some((zone) => zone.circuit === id) ? html`<ul class="emitters">
                 ${cfg.zones.map((zone, i) => zone.circuit === id ? html`<li>${zone.name || tr('common.zone', { n: i + 1 })}
-                  ${s?.zones[i] ? html`<span> · ${s.zones[i].label}${s.zones[i].temp !== null ? ' · ' + formatTemp(s.zones[i].temp, l) : ''}</span>` : nothing}
+                  ${s?.zones[i] ? html`<span> · ${s.zones[i].label}${s.zones[i].temp !== null ? ' · ' + formatTemp(s.zones[i].temp, l, cfg.temperature_unit) : ''}</span>` : nothing}
                 </li>` : nothing)}
               </ul>` : nothing}
             </li>`)}
@@ -575,17 +575,17 @@ export class HeatPump3dCard extends LitElement {
     const l = this.language;
     const tr = (key: TKey, vars?: Record<string, string | number>) => t(l, key, vars);
     const rows = [
-      { title: tr('eq.supply'), entity: e.flow_temp, value: formatTemp(s.temps.flow, l) },
-      { title: tr('eq.target'), entity: e.flow_target, value: formatTemp(s.temps.target ?? null, l) },
-      { title: tr('eq.return'), entity: e.return_temp, value: formatTemp(s.temps.ret, l) },
-      { title: tr('eq.cylinder'), entity: e.dhw_top, value: formatTemp(s.temps.dhwTop, l) },
+      { title: tr('eq.supply'), entity: e.flow_temp, value: formatTemp(s.temps.flow, l, cfg.temperature_unit) },
+      { title: tr('eq.target'), entity: e.flow_target, value: formatTemp(s.temps.target ?? null, l, cfg.temperature_unit) },
+      { title: tr('eq.return'), entity: e.return_temp, value: formatTemp(s.temps.ret, l, cfg.temperature_unit) },
+      { title: tr('eq.cylinder'), entity: e.dhw_top, value: formatTemp(s.temps.dhwTop, l, cfg.temperature_unit) },
       { title: tr('eq.primary'), entity: e.primary_flow_rate ?? e.primary_pump, value: s.reasons.primary },
       { title: tr('eq.distPump'), entity: e.secondary_pump_running ?? e.secondary_pump_power, value: s.reasons.secondary },
       { title: tr('eq.unmixedPump'), entity: cfg.circuits.direct.pump, value: s.reasons.direct },
       { title: tr('eq.diverter'), entity: e.diverter, value: s.reasons.diverter },
       ...(boiler ? [
-        { title: tr('eq.boilerSupply'), entity: e.boiler_supply, value: formatTemp(boiler.supply, l) },
-        { title: tr('eq.boilerReturn'), entity: e.boiler_return, value: formatTemp(boiler.ret, l) },
+        { title: tr('eq.boilerSupply'), entity: e.boiler_supply, value: formatTemp(boiler.supply, l, cfg.temperature_unit) },
+        { title: tr('eq.boilerReturn'), entity: e.boiler_return, value: formatTemp(boiler.ret, l, cfg.temperature_unit) },
         { title: tr('eq.boilerElectricity'), entity: e.boiler_electricity, value: formatPower(boiler.electricityKw, l) },
         { title: tr('eq.boilerFuel'), entity: e.boiler_fuel_energy, value: boiler.fuelKwh === null ? tr('common.NoData') : formatStat(boiler.fuelKwh, 'kWh', null, l) },
       ] : []),
@@ -616,10 +616,11 @@ export class HeatPump3dCard extends LitElement {
     const l = this.language;
     const tr = (key: TKey, vars?: Record<string, string | number>) => t(l, key, vars);
     const mode = s && s.mode !== 'unknown' ? modeLabel(s.mode, l) : rawMode;
+    const temp = (v: number | null) => formatTemp(v, l, this._config?.temperature_unit);
     const readings = [
-      [tr('read.supply'), s?.temps.flow, formatTemp],
-      [tr('read.return'), s?.temps.ret, formatTemp],
-      [tr('read.hotWater'), s?.temps.dhwTop, formatTemp],
+      [tr('read.supply'), s?.temps.flow, temp],
+      [tr('read.return'), s?.temps.ret, temp],
+      [tr('read.hotWater'), s?.temps.dhwTop, temp],
       [tr(source === 'hybrid' ? 'kpi.hpElectricity' : 'kpi.electricityIn'), s?.kpi.powerKw, formatPower],
       [tr('read.boilerElectricity'), s?.boiler?.electricityKw, formatPower],
       [tr('read.boilerFuel'), s?.boiler?.fuelKwh, (value: number | null, lang: Lang) => formatStat(value, 'kWh', null, lang)],
@@ -661,6 +662,7 @@ export class HeatPump3dCard extends LitElement {
   private _hud(light = false, only?: 'head' | 'engineer') {
     const c = this._config, s = this._state, l = this.language;
     return html`<${hudTag} .state=${s} .status=${c ? plainStatus(s, c, l) : undefined} .parts=${c ? plantParts(c) : undefined}
+      .temperatureUnit=${c?.temperature_unit ?? 'C'}
       .boilerRows=${c && s ? boilerRows(c, s, l) : undefined} ?engineer=${this._engineer} ?light=${light} .only=${only} .lang=${l}></${hudTag}>`;
   }
 

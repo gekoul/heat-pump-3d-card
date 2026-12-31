@@ -1,6 +1,7 @@
 /** Friendly alerts from live readings only (no history requests). Better silent than wrong. */
+import { formatDelta } from '../ui/format';
 import type { HeatPumpCardConfig, RoleName } from '../config';
-import { formatNumber, t, type Lang, type TKey } from '../i18n';
+import { t, type Lang, type TKey } from '../i18n';
 import type { HomeAssistant } from '../types';
 import { relevantRoles, ROLE_KIND } from './check';
 import type { Mode, PlantState } from './derive';
@@ -55,7 +56,7 @@ export function liveAlerts(cfg: HeatPumpCardConfig, hass: HomeAssistant, state: 
   const { flow, ret } = state.temps;
   if (state.mode === 'heating' && state.compressor === true && memory.compressorSince !== null
     && now - memory.compressorSince >= LOW_DT_SETTLE_MS && flow !== null && ret !== null && flow - ret < a.low_dt) {
-    out.push({ id: 'low_dt', tone: 'warn', text: tr('alert.lowDt', { dt: formatNumber(flow - ret, 1, lang) }) });
+    out.push({ id: 'low_dt', tone: 'warn', text: tr('alert.lowDt', { dt: formatDelta(flow - ret, lang, cfg.temperature_unit, '°C') }) });
   }
   return out;
 }

@@ -1,3 +1,4 @@
+export type TemperatureUnit = 'C' | 'F';
 export type TemplateId = 'buffered' | 'direct' | 'heating_only' | 'separated';
 export const TEMPLATES: TemplateId[] = ['buffered', 'direct', 'heating_only', 'separated'];
 export const isSchematicTemplate = (template?: TemplateId) => template === 'separated';
@@ -63,6 +64,8 @@ export interface HeatPumpCardConfig {
   template: TemplateId;
   view: 'status' | 'plant';
   overview?: boolean;
+  /** Display only. State and configured thresholds use Celsius. */
+  temperature_unit: TemperatureUnit;
   /** Card language: 'auto' follows Home Assistant (and the card's language button). */
   language: 'auto' | 'en' | 'el';
   /** Default 3D view for everyone; a view saved on a device wins there. Absent = the standard view. */
@@ -244,6 +247,7 @@ export function validateConfig(raw: unknown): HeatPumpCardConfig {
     template: r.template,
     view: r.view === 'status' ? 'status' : 'plant',
     overview: r.overview === true,
+    temperature_unit: r.temperature_unit === 'F' ? 'F' : 'C',
     language: r.language === 'en' || r.language === 'el' ? r.language : 'auto',
     ...(camera ? { camera } : {}),
     preset: typeof r.preset === 'string' ? r.preset : 'generic',

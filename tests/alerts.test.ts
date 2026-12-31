@@ -84,7 +84,9 @@ describe('live alerts', () => {
     expect(alerts(heating, idle)).toEqual([]);
     expect(alerts(heating, { compressorSince: NOW - 9 * MIN })).toEqual([]);
     expect(alerts(heating, { compressorSince: NOW - LOW_DT_SETTLE_MS })).toEqual([
-      { id: 'low_dt', tone: 'warn', text: t('en', 'alert.lowDt', { dt: '0.5' }) }]);
+      { id: 'low_dt', tone: 'warn', text: t('en', 'alert.lowDt', { dt: '0.5 °C' }) }]);
+    const imperial = { ...heating, cfg: { ...heating.cfg, temperature_unit: 'F' as const } };
+    expect(alerts(imperial, { compressorSince: NOW - LOW_DT_SETTLE_MS })[0].text).toContain('0.9 °F');
     expect(alerts(run('dhw'), { compressorSince: NOW - 60 * MIN })).toEqual([]);
     expect(trackCompressor({ compressorSince: 5 }, false, 9)).toEqual({ compressorSince: null });
     expect(trackCompressor({ compressorSince: null }, true, 9)).toEqual({ compressorSince: 9 });

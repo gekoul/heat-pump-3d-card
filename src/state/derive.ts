@@ -1,3 +1,4 @@
+import { formatDelta } from '../ui/format';
 import { hasSinglePrimaryRoute, type BoilerFuel, type Circuit, type HeatPumpCardConfig, type RoleName, type ZoneType } from '../config';
 import type { HomeAssistant } from '../types';
 import { readPeriodCop, type PeriodCop } from './efficiency';
@@ -201,7 +202,7 @@ export function deriveState(cfg: HeatPumpCardConfig, hass: HomeAssistant, lang: 
     reasons.mode = tr('why.dhwRoute');
   } else if (compressor === true && dt !== null && Math.abs(dt) > DT_SIGN_BAND) {
     mode = dt < 0 ? 'cooling' : 'heating';
-    reasons.mode = tr('why.dt', { dt: formatNumber(dt, 1, lang) });
+    reasons.mode = tr('why.dt', { dt: formatDelta(dt, lang, cfg.temperature_unit) });
   } else if (compressor === false) {
     mode = primaryFlow === true ? 'circulating' : 'idle';
     reasons.mode = primaryFlow === true ? tr('why.pumpOnCompOff') : tr('why.compressorOff');

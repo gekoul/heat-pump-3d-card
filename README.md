@@ -298,6 +298,7 @@ To fix the language for everyone, choose it under **Language** in the visual edi
 
 | Key | Values | Meaning |
 | --- | --- | --- |
+| `temperature_unit` | `C` (default), `F` | Display temperatures in Celsius or Fahrenheit. Set **Temperature unit** in the editor or use `temperature_unit: F` in YAML. Alert thresholds remain in °C. |
 | `language` | `auto` (default), `en`, `el` | `auto` follows Home Assistant and the card's language button; `en` or `el` always uses that language |
 
 Entity names, zone names and units are shown as you configured them. Floor-stat tiles with common English names (such as *Electricity today*, *Space COP today* or *Runtime today*) are shown in the card's language; any other tile name stays as you wrote it.

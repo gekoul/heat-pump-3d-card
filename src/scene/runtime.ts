@@ -14,7 +14,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { formatStat, formatTemp, screenLabel } from '../ui/format';
+import { displayTemp, formatStat, formatTemp, screenLabel } from '../ui/format';
 import { t, type Lang, type TKey } from '../i18n';
 import { zoneChipActive, zoneChipText } from '../ui/zone-chip';
 import manifestJson from '../../assets/manifest.json';
@@ -740,7 +740,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     disposables.push(tex, mat);
     let sig = '';
     return (temp: number | null, status: string, glyph?: { kind: 'flame' | 'bolt'; alpha: number }) => {
-      const text = temp === null ? '--.-°' : `${temp.toFixed(1)}°`;
+      const text = temp === null ? '--.-°' : `${displayTemp(temp, cfg.temperature_unit).toFixed(1)}°`;
       const next = `${text}|${status}|${glyph ? glyph.kind + glyph.alpha.toFixed(1) : ''}`;
       if (next === sig) return;
       sig = next;
@@ -839,22 +839,22 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (chips.directFlow) {
       // never guessed: no pump reading (or no pump configured) = "no data"
       chips.directFlow.value.textContent = s.directFlow === null ? t(lang, 'common.noData')
-        : hasDirectTemp ? formatTemp(s.temps.direct, lang) : t(lang, s.directFlow ? 'chip.running' : 'chip.off');
+        : hasDirectTemp ? formatTemp(s.temps.direct, lang, cfg.temperature_unit) : t(lang, s.directFlow ? 'chip.running' : 'chip.off');
       chips.directFlow.root.classList.toggle('off', s.directFlow !== true);
     }
     if (reducedMotion) glyphAlpha = 1;
     drawDisplay(s);
-    const temp = (c: Chip, v: number | null) => setChipValue(c, v, formatTemp(v, lang));
+    const temp = (c: Chip, v: number | null) => setChipValue(c, v, formatTemp(v, lang, cfg.temperature_unit));
     temp(chips.outdoor, s.temps.outdoor);
     temp(chips.flow, s.temps.flow);
     temp(chips.ret, s.temps.ret);
     if (boilerChip) {
       const sup = s.boiler?.supply ?? null, ret = s.boiler?.ret ?? null;
-      setPairChip(boilerChip, { value: sup, text: formatTemp(sup, lang) }, { value: ret, text: formatTemp(ret, lang) });
+      setPairChip(boilerChip, { value: sup, text: formatTemp(sup, lang, cfg.temperature_unit) }, { value: ret, text: formatTemp(ret, lang, cfg.temperature_unit) });
     }
     const b = s.boiler;
     if (b) for (const r of readingChips) {
-      r.chip.value.textContent = boilerReadingText(r.role, b, lang);
+      r.chip.value.textContent = boilerReadingText(r.role, b, lang, cfg.temperature_unit);
       r.chip.root.classList.toggle('off', readingMissing(r.role, b));
     }
     if (hopperLevel) {
@@ -868,7 +868,7 @@ export async function createRuntime(host: HTMLElement, cfg: HeatPumpCardConfig, 
     if (chips.bufBottom) temp(chips.bufBottom, s.temps.bufBottom);
     zoneChips.forEach((c, i) => {
       const z = s.zones[i];
-      c.value.textContent = zoneChipText(cfg.zones[i], z, lang);
+      c.value.textContent = zoneChipText(cfg.zones[i], z, lang, cfg.temperature_unit);
       c.root.classList.toggle('off', !zoneChipActive(z));
     });
     drawStats(s);

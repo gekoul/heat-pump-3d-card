@@ -23,6 +23,16 @@ const languageSelect = (ed: Ed) => ed.shadowRoot!.querySelector<HTMLSelectElemen
 describe('editor language', () => {
   afterEach(() => { document.body.innerHTML = ''; localStorage.clear(); });
 
+  it('changes the temperature unit without changing language', async () => {
+    const ed = await mountEditor({ template: 'buffered', language: 'el' });
+    const seen: Raw[] = [];
+    ed.addEventListener('config-changed', (e) => seen.push((e as CustomEvent).detail.config));
+    const buttons = ed.shadowRoot!.querySelectorAll<HTMLButtonElement>('.temperature-unit button');
+    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+    buttons[1].click();
+    expect(seen[0]).toMatchObject({ temperature_unit: 'F', language: 'el' });
+  });
+
   it('shows_the_language_select', async () => {
     const ed = await mountEditor({ template: 'buffered' }, 'en');
     const select = languageSelect(ed);

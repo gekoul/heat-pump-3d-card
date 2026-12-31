@@ -52,6 +52,16 @@ describe('card language', () => {
   });
   afterAll(() => localStorage.clear());
 
+  it('selects temperature units per card across plant and status views', async () => {
+    const boiler = { template: 'separated', source: 'boiler', entities: { boiler_supply: 'sensor.hp_flow' } };
+    const metric = await mount(boiler, hass('en'));
+    const imperial = await mount({ ...boiler, temperature_unit: 'F' }, hass('en'));
+    expect(hudText(imperial)).toContain('93.4°F');
+    expect(hudText(metric)).toContain('34.1°C');
+    const status = await mount({ ...CONFIG, view: 'status', temperature_unit: 'F' }, hass('el'));
+    expect(status.shadowRoot!.textContent).toContain('93,4 °F');
+  });
+
   it('renders_english_by_default', async () => {
     const card = await mount(CONFIG, hass('en'));
     expect(hudText(card)).toContain('Electricity in');

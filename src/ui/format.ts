@@ -1,8 +1,15 @@
 /** Display formatting. Missing values never show as NaN. Decimals follow the card language's locale. */
 import { formatNumber, t, type Lang } from '../i18n';
+import type { TemperatureUnit } from '../config';
 
-export const formatTemp = (v: number | null, lang: Lang = 'en'): string =>
-  (v === null ? t(lang, 'common.noData') : `${formatNumber(v, 1, lang)} °C`);
+/** State and thresholds stay in Celsius. Only absolute readings take the Fahrenheit offset. */
+export const displayTemp = (c: number, unit: TemperatureUnit) => unit === 'F' ? c * 1.8 + 32 : c;
+
+export const formatTemp = (v: number | null, lang: Lang = 'en', unit: TemperatureUnit = 'C'): string =>
+  v === null ? t(lang, 'common.noData') : `${formatNumber(displayTemp(v, unit), 1, lang)} °${unit}`;
+
+export const formatDelta = (dt: number, lang: Lang, unit: TemperatureUnit, metric: 'K' | '°C' = 'K'): string =>
+  unit === 'F' ? `${formatNumber(dt * 1.8, 1, lang)} °F` : `${formatNumber(dt, 1, lang)} ${metric}`;
 
 export const formatPower = (kw: number | null, lang: Lang = 'en'): string =>
   kw === null ? '—' : kw < 0.1 ? `${Math.round(kw * 1000)} W` : `${formatNumber(kw, 2, lang)} kW`;

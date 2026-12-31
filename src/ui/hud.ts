@@ -1,3 +1,4 @@
+import type { TemperatureUnit } from '../config';
 import { LitElement, html, css, nothing } from 'lit';
 import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
 import { HINT_TAG, HUD_TAG } from '../identity';
@@ -7,7 +8,7 @@ import './hint';
 
 const hintTag = unsafeStatic(HINT_TAG);
 import type { PlantState } from '../state/derive';
-import { formatCop, formatHeat, heatKpi, formatPower, formatTemp, modeLabel } from './format';
+import { displayTemp, formatDelta, formatCop, formatHeat, heatKpi, formatPower, formatTemp, modeLabel } from './format';
 import { formatNumber, t, type Lang, type TKey } from '../i18n';
 
 /** Engineer-view row titles for the rule explanations. */
@@ -18,6 +19,7 @@ const REASON_LABEL: Record<string, TKey> = {
 /** Overlay: three headline numbers, the mode pill and (optionally) the engineer panel. */
 export class Hp3dHud extends LitElement {
   static properties = { state: { attribute: false }, status: { attribute: false }, engineer: { type: Boolean }, parts: { attribute: false },
+    temperatureUnit: { attribute: false },
     boilerRows: { attribute: false }, lang: { type: String, reflect: true }, light: { type: Boolean, reflect: true },
     only: { type: String, reflect: true } };
   state?: PlantState;
@@ -33,6 +35,7 @@ export class Hp3dHud extends LitElement {
   /** The 2D view shows the headline over the drawing and the engineer panel below it; unset shows both together. */
   only?: 'head' | 'engineer';
   lang: Lang = 'en';
+  temperatureUnit: TemperatureUnit = 'C';
 
   static styles = css`
     :host { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #e9eef8;
@@ -116,7 +119,7 @@ export class Hp3dHud extends LitElement {
     /** Minimum mode: only the numbers this setup can ever show. */
     const show = s.kpi.available ?? { heat: true, cop: true, power: true };
     const b = show.boiler;
-    const temp = (v: number | null | undefined) => v == null ? '—' : html`${formatNumber(v, 1, l)}<small>°C</small>`;
+    const temp = (v: number | null | undefined) => v == null ? '—' : html`${formatNumber(displayTemp(v, this.temperatureUnit), 1, l)}<small>°${this.temperatureUnit}</small>`;
     const running = s.boiler?.running;
     const head = this.only !== 'engineer';
     return html`${head ? html`
@@ -142,9 +145,9 @@ export class Hp3dHud extends LitElement {
         <div class="sec">${tr('eng.rules')}</div>
         ${Object.entries(s.reasons).filter(([k]) => !['power', 'heat', 'cop', 'direct'].includes(k) && !k.startsWith('zone:'))
           .map(([k, v]) => html`<div class="row"><b>${REASON_LABEL[k] ? tr(REASON_LABEL[k]) : k}</b><span>${v}</span></div>`)}
-        <div class="row"><b>ΔT${this._hint('dt')}</b><span>${s.temps.flow !== null && s.temps.ret !== null ? `${formatNumber(s.temps.flow - s.temps.ret, 1, l)} K` : tr('common.noData')}</span></div>
-        ${this.parts?.cylinder === false ? nothing : html`<div class="row"><b>${tr('eng.cylinderBottom')}</b><span>${formatTemp(s.temps.dhwBottom, l)}</span></div>`}
-        ${this.parts?.buffer === false ? nothing : html`<div class="row"><b>${tr('eng.bufferBottom')}${this._hint('buffer')}</b><span>${formatTemp(s.temps.bufBottom, l)}</span></div>`}
+        <div class="row"><b>ΔT${this._hint('dt')}</b><span>${s.temps.flow !== null && s.temps.ret !== null ? formatDelta(s.temps.flow - s.temps.ret, l, this.temperatureUnit) : tr('common.noData')}</span></div>
+        ${this.parts?.cylinder === false ? nothing : html`<div class="row"><b>${tr('eng.cylinderBottom')}</b><span>${formatTemp(s.temps.dhwBottom, l, this.temperatureUnit)}</span></div>`}
+        ${this.parts?.buffer === false ? nothing : html`<div class="row"><b>${tr('eng.bufferBottom')}${this._hint('buffer')}</b><span>${formatTemp(s.temps.bufBottom, l, this.temperatureUnit)}</span></div>`}
         ${s.reasons.direct !== undefined ? html`<div class="row"><b>${tr('eng.unmixed')}</b><span>${s.reasons.direct}</span></div>` : nothing}
         ${this.boilerRows?.length ? html`<div class="sec">${tr('eng.boiler')}</div>
           ${this.boilerRows.map((r) => html`<div class="row"><b>${r.title}</b><span>${r.value}</span></div>`)}` : nothing}

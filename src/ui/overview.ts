@@ -192,7 +192,7 @@ export function renderOverview(
     ${zones.length ? html`<section aria-label=${tr('ov.comfort')}>
       <h4>${tr('ov.comfort')}</h4>
       <dl class="overview-readings">${zones.map(({ name, current, target }) => html`
-        <div><dt>${name}</dt><dd>${formatTemp(current, lang)}${target === null ? nothing : html` · ${tr('ov.target2', { temp: formatTemp(target, lang) })}`}</dd></div>`)}</dl>
+        <div><dt>${name}</dt><dd>${formatTemp(current, lang, config.temperature_unit)}${target === null ? nothing : html` · ${tr('ov.target2', { temp: formatTemp(target, lang, config.temperature_unit) })}`}</dd></div>`)}</dl>
     </section>` : nothing}
     ${readings.length || signals.length ? html`<details @toggle=${onToggle}>
       <summary>${tr('ov.last24')}</summary>

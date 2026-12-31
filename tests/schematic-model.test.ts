@@ -26,6 +26,15 @@ const live = (duty: string, on = 'on'): Record<string, Ent> => ({
 });
 
 describe('schematic model', () => {
+  it('converts mixed sensor units once and keeps state in Celsius', () => {
+    const cfg = validateConfig({ ...BASE, template: 'buffered', temperature_unit: 'F' });
+    const state = deriveState(cfg, makeHass({ ...live('Heating'), 'sensor.flow': { state: '104', unit: '°F' } }));
+    const model = buildModel(cfg, state, 'en');
+    expect(state.temps.flow).toBeCloseTo(40);
+    expect(model.temps.flow).toBe('104.0 °F');
+    expect(model.zones[0].value).toBe('68.9 °F');
+  });
+
   it('flow_equals_the_3d_rules', () => {
     const cases = [...['Heating', 'DHW', 'Cooling', 'Defrost'].map((d) => live(d)), live('Idle', 'off'), {}];
     let moving = 0;
